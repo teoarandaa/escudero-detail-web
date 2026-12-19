@@ -1,60 +1,47 @@
 # Despliegue en Render con un Blueprint (New → Blueprint → este repositorio).
-# Crea tres piezas, todas en plan gratuito:
-#   1. escudero-detail        → la web (carpeta public/), servida desde la CDN de Render.
-#   2. escudero-detail-api    → el backend de medidas de coches (Apify / cars-data.com).
-#   3. escudero-detail-cache  → Key Value (compatible con Redis) para la caché y los límites.
+# Crea dos piezas:
+#   1. escudero-detail        → la web en Next.js: páginas, portafolio y API de medidas.
+#   2. escudero-detail-cache  → Key Value (compatible con Redis) para la caché y los topes.
 # Ver README → "Publicar en Render".
 services:
   - type: web
     name: escudero-detail
-    runtime: static
-    buildCommand: echo "Web estática, sin compilación"
-    staticPublishPath: ./public
-    buildFilter:
-      paths:
-        - public/**
-    headers:
-      - path: /*
-        name: X-Content-Type-Options
-        value: nosniff
-      - path: /*
-        name: Referrer-Policy
-        value: strict-origin-when-cross-origin
-
-  - type: web
-    name: escudero-detail-api
     runtime: node
+    # "free": si nadie entra en 15 minutos, la web se duerme y la siguiente
+    # visita tarda alrededor de un minuto en cargar. Para la web del negocio
+    # se recomienda "starter" (unos 7 $ al mes), que no se duerme nunca.
     plan: free
     region: frankfurt
-    buildCommand: npm ci
+    buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /api/salud
     buildFilter:
-      paths:
-        - server/**
-        - package.json
-        - package-lock.json
+      ignoredPaths:
+        - README.md
+        - tests/**
     envVars:
-      # Token de la cuenta de Apify. Render lo pide al crear el Blueprint.
+      # Token de la cuenta de Apify (medidas oficiales). Render lo pide al crear el Blueprint.
       - key: APIFY_TOKEN
         sync: false
-      # Webs que pueden usar el backend (separadas por comas). Añade aquí el
-      # dominio propio cuando lo tengáis, p. ej. https://escuderodetail.com
-      - key: ORIGENES_PERMITIDOS
-        value: https://escudero-detail.onrender.com
-      # En Render la web la sirve "escudero-detail"; el backend solo responde /api.
-      - key: SERVIR_WEB
-        value: "false"
+      # Portafolio desde Google Drive: ID de la carpeta pública y clave de la API.
+      # Se pueden dejar vacíos: entonces se usa public/assets/portfolio/galeria.json.
+      - key: DRIVE_FOLDER_ID
+        sync: false
+      - key: DRIVE_API_KEY
+        sync: false
       # Topes de gasto: llamadas a Apify por IP y hora, y en total por día.
       - key: LIMITE_POR_IP_HORA
         value: "20"
       - key: LIMITE_POR_DIA
         value: "150"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
       - key: REDIS_URL
         fromService:
           type: keyvalue
           name: escudero-detail-cache
           property: connectionString
+      # Con dominio propio, añade en el panel URL_WEB=https://tudominio.com
 
   - type: keyvalue
     name: escudero-detail-cache

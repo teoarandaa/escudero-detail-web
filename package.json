@@ -1,19 +1,31 @@
 {
   "name": "escudero-detail-web",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Web de Escudero Detail: servicios, calculadora de precios, reservas y portafolio, con un pequeño backend para las medidas de los coches.",
+  "description": "Web de Escudero Detail en Next.js: servicios, calculadora de precios con medidas oficiales de coches, reservas y portafolio.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.9"
   },
   "scripts": {
-    "start": "node server/index.js",
-    "dev": "node --env-file-if-exists=.env --watch server/index.js",
-    "test": "node --test \"tests/**/*.test.js\""
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start -H 0.0.0.0",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "express": "^5.3.0",
-    "redis": "^5.12.5"
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "redis": "^5.12.5",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
   }
 }
