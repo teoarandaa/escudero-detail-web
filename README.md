@@ -58,7 +58,7 @@ El archivo `render.yaml` es un *Blueprint*: Render crea todo de una vez.
 
 Cada vez que se sube un cambio a GitHub, Render vuelve a publicar la web sola.
 
-**Plan gratuito o Starter.** Con el plan gratuito, si nadie entra en 15 minutos Render duerme la web, y la siguiente visita tarda **alrededor de un minuto** en cargar. Antes, con la web estática, solo se dormía el backend de medidas; ahora la web y la API son el mismo servicio y se duerme todo. Para la web del negocio se recomienda el plan **Starter** (unos 7 $ al mes), que no se duerme nunca: cambia `plan: free` por `plan: starter` en `render.yaml`, o hazlo en el panel (*Settings → Instance Type*). El Key Value puede seguir en plan gratuito.
+**Plan gratuito (el elegido por ahora).** Si nadie entra en 15 minutos, Render duerme la web y la siguiente visita tarda **alrededor de un minuto** en cargar. Antes, con la web estática, solo se dormía el backend de medidas; ahora la web y la API son el mismo servicio y se duerme todo. Cada cuenta de Render tiene 750 horas gratis al mes para los servicios gratuitos, suficiente para uno encendido todo el mes; si se acaban, Render los suspende hasta el mes siguiente. Si la espera llega a molestar, el plan **Starter** (unos 7 $ al mes) no se duerme nunca: cambia `plan: free` por `plan: starter` en `render.yaml`, o hazlo en el panel (*Settings → Instance Type*). El Key Value puede seguir en plan gratuito.
 
 **Otro hosting**: funciona en cualquier sitio que ejecute Node.js 20.9+ (`npm run build` y `npm start`), como Vercel o un VPS. Fuera de Render, si no hay Redis, la caché va en memoria y se pierde al reiniciar.
 
@@ -185,7 +185,7 @@ Mientras no haya fotos, el portafolio muestra huecos con el logo y el texto «Mu
 
 ## Pendientes
 
-- [ ] Cuenta de Apify y publicación en Render (ver «Publicar en Render»). Decidir plan gratuito o Starter.
+- [ ] Cuenta de Apify y publicación en Render (ver «Publicar en Render»), en plan gratuito.
 - [ ] Revisar las primeras medidas oficiales (que cada modelo de la lista encuentre su versión) y el precio real por consulta en Apify.
 - [ ] Precios de los extras (`lib/datos/precios.ts`).
 - [ ] Fotos: portafolio (Drive), portada y «Quiénes somos».
