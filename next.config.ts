@@ -2,6 +2,9 @@ import type { NextConfig } from 'next';
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // Que `next dev` no cree un AGENTS.md en el proyecto.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   // Las direcciones de la web anterior (HTML) siguen funcionando.
   async redirects() {
     return [

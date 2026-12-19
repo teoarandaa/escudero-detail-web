@@ -90,7 +90,7 @@ export default async function Nosotros() {
         <section className="seccion seccion--alt seccion--borde" id="portafolio" aria-labelledby="portafolio-titulo">
           <div className="container">
             <header className="cabecera-seccion cabecera-seccion--centro revelar">
-              <span className="eyebrow eyebrow--centro">Portafolio</span>
+              <span className="eyebrow">Portafolio</span>
               <h2 className="titulo" id="portafolio-titulo">
                 Nuestro <em>trabajo</em>
               </h2>
@@ -102,7 +102,7 @@ export default async function Nosotros() {
 
         <section className="cta-banda" aria-labelledby="cta-titulo">
           <div className="container revelar">
-            <span className="eyebrow eyebrow--centro">Reserva</span>
+            <span className="eyebrow">Reserva</span>
             <h2 className="titulo" id="cta-titulo">
               ¿Quieres que tu coche <em>luzca así</em>?
             </h2>

@@ -50,7 +50,7 @@ export default function Inicio() {
         {/* CTA a Nosotros / Portafolio */}
         <section className="cta-banda" aria-labelledby="cta-titulo">
           <div className="container revelar">
-            <span className="eyebrow eyebrow--centro">Portafolio</span>
+            <span className="eyebrow">Portafolio</span>
             <h2 className="titulo" id="cta-titulo">
               Conoce quiénes somos y <em>nuestro trabajo</em>
             </h2>

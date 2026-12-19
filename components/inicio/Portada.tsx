@@ -32,9 +32,6 @@ export default function Portada() {
             </a>
           </div>
         </div>
-        <a className="hero__scroll" href="#servicios" aria-label="Ir a servicios">
-          Descubrir
-        </a>
       </section>
 
       {/* Franja de ventajas */}

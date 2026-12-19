@@ -16,29 +16,24 @@ Las direcciones antiguas (`index.html`, `nosotros.html`, `privacidad.html`) redi
 
 ## Ver la web en tu ordenador
 
-Hace falta Node.js 20.9 o superior:
+Hace falta Node.js 20.9 o superior (<https://nodejs.org>, versión LTS). Desde la carpeta del proyecto:
 
 ```bash
-npm install
+./iniciar.sh
 ```
 
-```bash
-npm run dev
-```
+El script comprueba Node.js, instala las dependencias la primera vez, arranca la web en <http://localhost:3000> y abre el navegador. Los cambios en el código se ven al momento. Para pararla: `Ctrl+C`.
 
-y abre <http://localhost:3000>. Los cambios en el código se ven al momento.
+| Quiero… | Comando |
+| --- | --- |
+| Probar la versión final, igual que en Render | `./iniciar.sh produccion` |
+| Usar otro puerto | `PUERTO=3001 ./iniciar.sh` |
+| Que no abra el navegador | `./iniciar.sh --no-abrir` |
+| Ver todas las opciones | `./iniciar.sh --help` |
+
+Funciona en Mac y Linux. En Windows, ejecútalo desde Git Bash o WSL, o usa directamente `npm install` y `npm run dev`.
 
 Sin variables de entorno la web funciona entera, con las medidas aproximadas de la lista propia y el portafolio de `galeria.json`. Para probar las medidas oficiales o Google Drive, copia `.env.example` como `.env.local` y rellena lo que necesites.
-
-Para probar la versión de producción, como en Render:
-
-```bash
-npm run build
-```
-
-```bash
-npm start
-```
 
 ## Publicar en Render
 
@@ -251,7 +246,7 @@ public/assets/
   img/                      ← logo.svg, monograma.svg, wordmark.svg, favicons, og-image.png
   portfolio/galeria.json    ← portafolio sin Google Drive
 tests/   precios.test.ts · medidas.test.ts
-render.yaml · .env.example · next.config.ts
+iniciar.sh · render.yaml · .env.example · next.config.ts
 ```
 
 ### API de medidas
