@@ -130,6 +130,9 @@ function mensajeDeError(err: unknown): React.ReactNode {
   if (motivo === 'activacion') {
     return <>Las reservas online aún no están activadas. Mientras tanto, escríbenos a {enlace}.</>;
   }
+  if (motivo === 'limite') {
+    return <>Hemos recibido varias solicitudes seguidas desde tu conexión. Si necesitas algo más, escríbenos a {enlace}.</>;
+  }
   if (motivo === 'tiempo') {
     return (
       <>
@@ -245,6 +248,9 @@ export default function Reservas() {
         console.warn(
           `FormSubmit: falta activar el formulario. Pulsa "Activate Form" en el correo que ha llegado a ${CONFIG.correo.destino} (mira en spam).`,
         );
+      }
+      if (err instanceof ErrorEnvio && err.motivo === 'configuracion') {
+        console.warn('Reservas: falta la variable RESEND_API_KEY en el servidor (Render → Environment).');
       }
       setAviso({ contenido: mensajeDeError(err), validacion: false });
     } finally {

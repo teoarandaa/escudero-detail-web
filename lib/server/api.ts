@@ -1,13 +1,19 @@
 import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
 import { almacenTolerante, crearAlmacenMemoria, crearAlmacenRedis, type Almacen, type Log } from './almacen';
+import { CONFIG } from '@/lib/config';
 import { crearClienteApify, ErrorProveedor } from './apify';
+import { ErrorParametros } from './errores';
+import { crearServicioReservas, type ServicioReservas } from './reservas';
+import { crearClienteResend } from './resend';
 import { crearServicio, ErrorLimite, ErrorNoEncontrado, type Servicio } from './servicio';
 
+export { ErrorParametros };
+
 /**
- * Pieza común de las rutas /api/coches/*: crea una sola vez el cliente de
- * Apify, la caché y el servicio, y traduce los errores a respuestas JSON.
- * Variables de entorno: ver .env.example y el README.
+ * Pieza común de las rutas /api: crea una sola vez la caché, el servicio de
+ * medidas (Apify) y el de reservas (Resend), y traduce los errores a
+ * respuestas JSON. Variables de entorno: ver .env.example y el README.
  */
 
 const env = process.env;
@@ -34,6 +40,20 @@ async function crearAlmacen(): Promise<Almacen> {
   }
 }
 
+// Se guardan en globalThis para que la recarga en caliente de `next dev` no
+// abra una conexión nueva a Key Value cada vez.
+const g = globalThis as typeof globalThis & {
+  __escuderoAlmacen?: Promise<Almacen>;
+  __escuderoApi?: Promise<Servicio>;
+  __escuderoReservas?: Promise<ServicioReservas>;
+};
+
+/** Caché compartida (medidas y topes de reservas). */
+function almacen(): Promise<Almacen> {
+  g.__escuderoAlmacen ??= crearAlmacen();
+  return g.__escuderoAlmacen;
+}
+
 async function crearServicioDesdeEntorno(): Promise<Servicio> {
   const apify = crearClienteApify({
     token: env.APIFY_TOKEN || '',
@@ -45,17 +65,13 @@ async function crearServicioDesdeEntorno(): Promise<Servicio> {
   if (!apify.configurado) log.warn('Sin APIFY_TOKEN: la calculadora usará solo las medidas aproximadas.');
   return crearServicio({
     apify,
-    almacen: await crearAlmacen(),
+    almacen: await almacen(),
     limitePorIpHora: numero(env.LIMITE_POR_IP_HORA, 20),
     limitePorDia: numero(env.LIMITE_POR_DIA, 150),
     limiteBusqueda: numero(env.APIFY_LIMITE_BUSQUEDA, 25),
     log,
   });
 }
-
-// Se guarda en globalThis para que la recarga en caliente de `next dev` no
-// abra una conexión nueva a Key Value cada vez.
-const g = globalThis as typeof globalThis & { __escuderoApi?: Promise<Servicio> };
 
 export function servicio(): Promise<Servicio> {
   g.__escuderoApi ??= crearServicioDesdeEntorno().catch((e) => {
@@ -73,10 +89,46 @@ export function fijarServicio(s: Servicio | undefined) {
 export const medidasActivas = () => Boolean(env.APIFY_TOKEN);
 
 /* ------------------------------------------------------------------ */
-/* Parámetros                                                          */
+/* Reservas (Resend)                                                   */
 /* ------------------------------------------------------------------ */
 
-export class ErrorParametros extends Error {}
+async function crearReservasDesdeEntorno(): Promise<ServicioReservas> {
+  const resend = crearClienteResend({
+    clave: env.RESEND_API_KEY?.trim() || '',
+    baseUrl: env.RESEND_API_URL || undefined,
+  });
+  if (!resend.configurado) log.warn('Sin RESEND_API_KEY: el formulario de reservas no podrá enviar correos.');
+  return crearServicioReservas({
+    resend,
+    almacen: await almacen(),
+    para: env.RESERVAS_PARA?.trim() || CONFIG.correo.destino || CONFIG.negocio.email,
+    de: env.RESERVAS_DE?.trim() || `${CONFIG.negocio.nombre} <onboarding@resend.dev>`,
+    negocio: CONFIG.negocio.nombre,
+    respuestaAutomatica: CONFIG.correo.respuestaAutomatica,
+    limitePorIpHora: numero(env.RESERVAS_LIMITE_IP_HORA, 5),
+    limitePorDia: numero(env.RESERVAS_LIMITE_DIA, 40),
+    log,
+  });
+}
+
+export function reservas(): Promise<ServicioReservas> {
+  g.__escuderoReservas ??= crearReservasDesdeEntorno().catch((e) => {
+    g.__escuderoReservas = undefined;
+    throw e;
+  });
+  return g.__escuderoReservas;
+}
+
+/** Solo para las pruebas: usa este servicio de reservas en lugar del creado con las variables de entorno. */
+export function fijarReservas(s: ServicioReservas | undefined) {
+  g.__escuderoReservas = s ? Promise.resolve(s) : undefined;
+}
+
+export const reservasActivas = () => Boolean(env.RESEND_API_KEY?.trim());
+
+/* ------------------------------------------------------------------ */
+/* Parámetros                                                          */
+/* ------------------------------------------------------------------ */
 
 export function texto(valor: string | null, { min = 1, max = 60, nombre }: { min?: number; max?: number; nombre: string }) {
   const v = typeof valor === 'string' ? valor.trim().replace(/\s+/g, ' ') : '';

@@ -235,7 +235,7 @@ test('rutas: salud, búsqueda, medidas y errores', async () => {
   process.env.APIFY_TOKEN = 'prueba';
   fijarServicio(crearServicio({ apify: apifyFalso(), almacen: crearAlmacenMemoria(), log: silencio }));
 
-  assert.deepEqual(await rutaSalud().json(), { ok: true, medidas: true });
+  assert.deepEqual(await rutaSalud().json(), { ok: true, medidas: true, reservas: false });
 
   const b = await rutaBuscar(pedir('/api/coches/buscar?q=seat%20leon'));
   assert.equal(b.status, 200);
@@ -293,7 +293,7 @@ test('rutas: límite alcanzado → 429; fallo de Apify → 502', async () => {
 test('rutas: sin Apify responde 503 y la web sigue funcionando', async () => {
   delete process.env.APIFY_TOKEN;
   fijarServicio(crearServicio({ apify: apifyFalso({ configurado: false }), almacen: crearAlmacenMemoria(), log: silencio }));
-  assert.deepEqual(await rutaSalud().json(), { ok: true, medidas: false });
+  assert.deepEqual(await rutaSalud().json(), { ok: true, medidas: false, reservas: false });
   const r = await rutaBuscar(pedir('/api/coches/buscar?q=seat'));
   assert.equal(r.status, 503);
   assert.deepEqual(await r.json(), { error: 'no-configurado' });

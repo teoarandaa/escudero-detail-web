@@ -41,15 +41,16 @@ El archivo `render.yaml` es un *Blueprint*: Render crea todo de una vez.
 
 | Pieza | Qué es |
 | --- | --- |
-| `escudero-detail` | La web en Next.js: páginas, portafolio y API de medidas. Guarda los secretos (Apify, Drive). |
+| `escudero-detail` | La web en Next.js: páginas, portafolio, API de medidas y envío de reservas. Guarda los secretos (Apify, Drive, Resend). |
 | `escudero-detail-cache` | Key Value (compatible con Redis): la caché de medidas sobrevive a los reinicios. |
 
 1. **Cuenta de Apify** (mejor a nombre del negocio): regístrate en <https://apify.com> con el plan gratuito, que incluye 5 $ de uso al mes sin tarjeta. Copia el token en *Settings → API & Integrations → Personal API tokens*.
-2. **Render**: *New → Blueprint*, conecta este repositorio de GitHub y acepta. Render pedirá tres valores:
+2. **Render**: *New → Blueprint*, conecta este repositorio de GitHub y acepta. Render pedirá cuatro valores (se pueden dejar vacíos y rellenarlos más tarde en *Environment*):
    - `APIFY_TOKEN`: pega el token.
-   - `DRIVE_FOLDER_ID` y `DRIVE_API_KEY`: los de «Fotos desde Google Drive». Se pueden dejar vacíos y rellenarlos más tarde en *Environment*.
+   - `RESEND_API_KEY`: la clave de Resend (ver «Reservas por correo»).
+   - `DRIVE_FOLDER_ID` y `DRIVE_API_KEY`: los de «Fotos desde Google Drive».
 3. **Dominio propio** (cuando lo tengáis): añádelo en *Settings → Custom Domains* y crea la variable `URL_WEB` con la dirección completa (p. ej. `https://escuderodetail.com`). Sirve para que la imagen se vea bien al compartir el enlace.
-4. Haz una reserva de prueba para activar FormSubmit (ver «Reservas por correo»).
+4. Haz una reserva de prueba (ver «Reservas por correo»).
 
 Cada vez que se sube un cambio a GitHub, Render vuelve a publicar la web sola.
 
@@ -72,9 +73,9 @@ Cada vez que se sube un cambio a GitHub, Render vuelve a publicar la web sola.
 | Aviso legal y privacidad | `app/privacidad/page.tsx` |
 | Título y descripción para Google | `app/layout.tsx` |
 | Colores y diseño | `app/globals.css` (variables al principio) |
-| Token de Apify, Google Drive, topes de gasto, dominio | Variables de entorno en Render (ver `.env.example`) |
+| Token de Apify, clave de Resend, Google Drive, topes, dominio | Variables de entorno en Render (ver `.env.example`) |
 
-Los secretos (token de Apify, clave de Google Drive) **no** van en el código: solo en las variables de entorno de Render. El servidor los usa y nunca llegan al navegador.
+Los secretos (token de Apify, clave de Resend, clave de Google Drive) **no** van en el código: solo en las variables de entorno de Render. El servidor los usa y nunca llegan al navegador.
 
 ### Precios
 
@@ -127,23 +128,47 @@ El botón **«Reservar con estos datos»** lleva al formulario de reservas con e
 
 ---
 
-## Reservas por correo (sin abrir el programa de correo)
+## Reservas por correo (Resend)
 
-El formulario envía el correo **desde la propia web** mediante un servicio gratuito de formularios. Por defecto usa **FormSubmit**, que no necesita registro:
+El formulario manda la solicitud al servidor de la propia web (`/api/reservas`), y el servidor la envía por correo con **Resend** (<https://resend.com>). Es rápido (unos segundos), gratis hasta 3.000 correos al mes y 100 al día, y la clave nunca llega al navegador.
 
-1. Publica la web.
-2. Envía una solicitud de prueba desde la web publicada. La web dirá **«Las reservas online aún no están activadas»**: es lo normal la primera vez.
-3. A `escuderodetail@gmail.com` llega un correo de FormSubmit con el botón **«Activate Form»**: púlsalo (mira en spam si no aparece).
-4. Envía otra solicitud de prueba: ahora debe salir «Solicitud enviada». Desde ese momento, cada reserva llega a ese correo. Al responder, se responde directamente al cliente.
-5. Opcional: FormSubmit te da un código aleatorio. Ponlo en `correo.destino` de `lib/config.ts` en lugar del correo para que no quede a la vista en el código de la web.
+### Ponerlo en marcha (sin dominio propio)
 
-El cliente recibe además una confirmación automática (texto en `correo.respuestaAutomatica`; déjalo vacío para no enviarla).
+1. **Cuenta de Resend con el correo del negocio**: regístrate en <https://resend.com> con `escuderodetail@gmail.com`. Es importante: mientras no verifiquéis un dominio, Resend solo deja enviar correos **a la dirección con la que se creó la cuenta**, así que tiene que ser la que recibe las reservas.
+2. **Clave de API**: en Resend, *API Keys → Create API Key*, con permiso **Sending access**. Cópiala (empieza por `re_`): solo se muestra una vez.
+3. **Render**: en el servicio `escudero-detail` → *Environment*, añade `RESEND_API_KEY` con la clave y guarda con *Save, rebuild, and deploy*. Si todavía no habéis creado el Blueprint, Render la pedirá al crearlo.
+4. **Prueba**: haz una reserva desde la web publicada. En unos segundos llega a `escuderodetail@gmail.com` un correo «Nueva solicitud de reserva» con todos los datos, enviado desde `onboarding@resend.dev`. La primera vez, míralo en spam y márcalo como «No es spam». Al darle a «Responder», contestas directamente al cliente.
 
-**Si FormSubmit va lento o no responde** (a veces tarda o se cuelga): a los 8 segundos el formulario avisa de que está tardando, y a los 30 se rinde y le ofrece al cliente escribir por correo. Nunca se queda atascado en «Enviando…». Si pasa a menudo, cambia a Web3Forms.
+Para comprobar que la clave está puesta, abre `/api/salud` en la web: debe decir `"reservas":true`.
 
-**Alternativa: Web3Forms** (250 envíos/mes gratis). Crea una clave en <https://web3forms.com> con el correo de destino, y en `lib/config.ts` pon `proveedor: 'web3forms'` y la clave en `web3formsAccessKey`.
+### Con dominio propio (cuando lo tengáis)
 
-**Si cambia el correo** (p. ej. a uno con dominio propio): cambia `negocio.email` (el que se muestra) y `correo.destino`, y repite la activación. Con Web3Forms, crea una clave nueva con el correo nuevo.
+1. En Resend, *Domains → Add Domain* y escribe el dominio (p. ej. `escuderodetail.com`). Resend da unos registros DNS que hay que crear donde comprasteis el dominio. Cuando los detecta, el dominio pasa a **Verified**.
+2. En Render, añade `RESERVAS_DE` = `Escudero Detail <reservas@escuderodetail.com>` (cualquier dirección de vuestro dominio) y vuelve a publicar.
+3. Desde entonces:
+   - las reservas salen desde vuestro dominio, con mejor entrega y menos riesgo de spam;
+   - el cliente recibe la **confirmación automática** (texto en `correo.respuestaAutomatica` de `lib/config.ts`; déjalo vacío para no enviarla). Es un texto fijo: no repite lo que escribió el cliente, para que nadie pueda usar el formulario para enviar spam;
+   - podéis recibir las reservas en otra dirección con la variable `RESERVAS_PARA`.
+
+### Límites y protección
+
+- Plan gratuito de Resend: 3.000 correos al mes y 100 al día. Cada reserva es 1 correo (2 con la confirmación).
+- Topes de la web: `RESERVAS_LIMITE_IP_HORA` (5 por hora desde una misma conexión) y `RESERVAS_LIMITE_DIA` (40 al día). Al superarlos, el cliente ve un mensaje con vuestro correo.
+- Si el cliente reenvía exactamente la misma solicitud, Resend no la manda dos veces.
+- Si el envío tarda, a los 8 segundos el formulario avisa, y a los 30 se rinde y ofrece escribir por correo. Nunca se queda atascado en «Enviando…».
+
+### Si no llegan las reservas
+
+- **El formulario dice «No hemos podido enviar…»**: mira *Logs* del servicio en Render, donde aparece una línea `[reservas]` con el motivo.
+  - «Falta RESEND_API_KEY», o `/api/salud` dice `"reservas":false`: falta la clave en *Environment*.
+  - «You can only send testing emails to your own email address»: la cuenta de Resend no está a nombre de `escuderodetail@gmail.com`, o `RESERVAS_PARA` apunta a otra dirección. Verificad un dominio o usad una cuenta con ese correo.
+- **Dice «Solicitud enviada» pero no llega nada**: mira en spam. En Resend → *Emails* aparece cada envío con su estado.
+
+### Otras opciones
+
+`correo.proveedor` en `lib/config.ts` admite también:
+- `'formsubmit'`: sin registro, pero a veces tarda o no responde. La primera solicitud no llega: FormSubmit manda un correo para activar el formulario («Activate Form»).
+- `'web3forms'`: clave gratis de <https://web3forms.com> en `web3formsAccessKey`. 250 envíos al mes, sin confirmación al cliente.
 
 ---
 
@@ -188,10 +213,10 @@ Mientras no haya fotos, el portafolio muestra huecos con el logo y el texto «Mu
 - [ ] Fotos: portafolio (Drive), portada y «Quiénes somos».
 - [ ] Revisar los textos provisionales: «Quiénes somos» (`app/nosotros/page.tsx`) y lo que incluye cada servicio (`lib/datos/precios.ts`).
 - [ ] Datos del titular en `app/privacidad/page.tsx` (nombre, NIF, domicilio).
-- [ ] Activar FormSubmit tras publicar (ver arriba).
+- [ ] Cuenta de Resend con `escuderodetail@gmail.com` y `RESEND_API_KEY` en Render (ver «Reservas por correo»).
 - [ ] Teléfono, Instagram y zona de servicio en `lib/config.ts`, si se quieren mostrar.
 - [ ] Correo con dominio propio, cuando exista.
-- [ ] Con el dominio definitivo: variable `URL_WEB` en Render.
+- [ ] Con el dominio definitivo: variable `URL_WEB` en Render, y verificar el dominio en Resend con `RESERVAS_DE` (confirmación al cliente).
 
 ## Pruebas
 
@@ -211,6 +236,11 @@ npm run typecheck
   - la caché: un coche se paga una sola vez, y dos peticiones simultáneas generan una sola llamada;
   - los topes por IP y por día;
   - las rutas `/api` (respuestas, errores y caché).
+- **Reservas**, con Resend simulado:
+  - la validación de los datos del formulario;
+  - el correo al negocio (todos los datos, HTML escapado, respuesta directa al cliente) y la confirmación al cliente solo con dominio propio;
+  - los topes por conexión y por día, y la ruta `/api/reservas`;
+  - el formulario: nunca se queda en «Enviando…» y explica cada tipo de error.
 
 `npm run typecheck` revisa los tipos de TypeScript de todo el proyecto.
 
@@ -224,8 +254,8 @@ app/                        ← páginas y rutas (Next.js, App Router)
   privacidad/page.tsx       ← aviso legal
   not-found.tsx             ← página 404
   globals.css               ← estilos
-  api/                      ← API de medidas (route handlers)
-    salud/ · coches/buscar/ · coches/medidas/ · coches/medidas/[id]/
+  api/                      ← API de la web (route handlers)
+    salud/ · reservas/ · coches/buscar/ · coches/medidas/ · coches/medidas/[id]/
 components/
   Cabecera.tsx · Pie.tsx · AnimacionesEntrada.tsx …
   inicio/                   ← Portada, Servicios, Calculadora, Reservas
@@ -236,7 +266,7 @@ lib/
   datos/coches.ts           ← lista rápida de coches
   pricing.ts                ← fórmula y cálculo
   catalogo.ts               ← buscador de la lista rápida
-  mailer.ts                 ← envío de reservas (FormSubmit / Web3Forms)
+  mailer.ts                 ← envío del formulario (a /api/reservas, FormSubmit o Web3Forms)
   server/                   ← solo se ejecuta en el servidor
     api.ts                  ← variables de entorno, respuestas y validación
     servicio.ts             ← caché, topes de gasto y llamadas a Apify
@@ -244,20 +274,24 @@ lib/
     medidas.ts              ← lectura de medidas y elección de la versión
     almacen.ts              ← caché en Key Value (Redis) o en memoria
     drive.ts                ← lectura del portafolio en Google Drive
+    reservas.ts             ← reservas: validación, topes y correos
+    resend.ts               ← cliente de la API de Resend
+    errores.ts              ← errores comunes de la API
 public/assets/
   img/                      ← logo.svg, monograma.svg, wordmark.svg, favicons, og-image.png
   portfolio/galeria.json    ← portafolio sin Google Drive
-tests/   precios.test.ts · medidas.test.ts · correo.test.ts
+tests/   precios.test.ts · medidas.test.ts · correo.test.ts · reservas.test.ts
 iniciar.sh · render.yaml · .env.example · next.config.ts
 ```
 
-### API de medidas
+### API de la web
 
 Está en la misma web (`/api/...`), así que no hace falta configurar direcciones ni permisos entre dominios.
 
 | Ruta | Devuelve |
 | --- | --- |
-| `GET /api/salud` | `{ ok, medidas }`: si la web responde y tiene token de Apify |
+| `GET /api/salud` | `{ ok, medidas, reservas }`: si la web responde y tiene token de Apify y clave de Resend |
+| `POST /api/reservas` | Envía una solicitud del formulario por correo (Resend) |
 | `GET /api/coches/buscar?q=seat leon` | Versiones del catálogo completo (una por generación y carrocería) |
 | `GET /api/coches/medidas/:id` | Medidas oficiales (mm) de una versión |
 | `GET /api/coches/medidas?marca=Seat&modelo=León&desde=2020` | Medidas oficiales de un modelo de la lista rápida |

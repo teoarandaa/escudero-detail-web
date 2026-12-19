@@ -5,7 +5,7 @@
  * está aquí. Tras cambiarlo, Render vuelve a publicar la web sola al
  * subir el cambio a GitHub.
  *
- * Lo que es secreto (token de Apify, clave de Google Drive) NO va aquí:
+ * Lo que es secreto (token de Apify, clave de Google Drive, clave de Resend) NO va aquí:
  * va en las variables de entorno del servicio (ver .env.example).
  */
 export const CONFIG = {
@@ -18,23 +18,25 @@ export const CONFIG = {
   },
 
   /**
-   * Envío de correos desde la propia web (sin abrir el programa de correo).
+   * Envío de las reservas por correo (sin abrir el programa de correo).
    *
-   * proveedor: 'formsubmit' → no necesita registro. La primera solicitud envía
-   *            un correo de activación a `destino`; hay que pulsar "Activate".
-   *            Después FormSubmit da un alias aleatorio que se puede poner en
-   *            `destino` para no dejar el correo a la vista.
-   * proveedor: 'web3forms' → crea una clave gratis en https://web3forms.com
-   *            con el correo de destino y pégala en `web3formsAccessKey`.
+   * proveedor: 'resend' → lo envía el servidor de la web con Resend
+   *            (https://resend.com). La clave va en la variable RESEND_API_KEY
+   *            de Render, nunca aquí. Ver README → "Reservas por correo".
+   * proveedor: 'formsubmit' → sin registro; la primera solicitud envía un
+   *            correo de activación a `destino`. A veces tarda o no responde.
+   * proveedor: 'web3forms' → clave gratis de https://web3forms.com en
+   *            `web3formsAccessKey`.
    *
-   * Si el correo cambia (p. ej. a uno con dominio propio), solo hay que cambiar
-   * `destino` (FormSubmit) o generar una clave nueva (Web3Forms).
+   * `destino` es el correo que recibe las reservas (con Resend se puede
+   * cambiar también con la variable RESERVAS_PARA).
    */
   correo: {
-    proveedor: 'formsubmit' as 'formsubmit' | 'web3forms',
+    proveedor: 'resend' as 'resend' | 'formsubmit' | 'web3forms',
     destino: 'escuderodetail@gmail.com',
     web3formsAccessKey: '',
-    // Correo de confirmación automática al cliente (solo FormSubmit). Vacío = no se envía.
+    // Confirmación automática al cliente. Vacío = no se envía.
+    // Con Resend solo se envía con dominio propio (variable RESERVAS_DE); con Web3Forms, nunca.
     respuestaAutomatica:
       'Hola, hemos recibido tu solicitud de reserva en Escudero Detail. Te responderemos lo antes posible para confirmar el día, la hora y el precio final. ¡Gracias!',
   },

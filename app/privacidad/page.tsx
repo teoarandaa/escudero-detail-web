@@ -63,9 +63,10 @@ export default function Privacidad() {
 
           <h2>Con quién los compartimos</h2>
           <p>
-            El formulario se envía a nuestro correo mediante un servicio de envío de formularios (
-            <Pendiente>[PENDIENTE: FormSubmit o Web3Forms]</Pendiente>). No cedemos tus datos a terceros salvo
-            obligación legal.
+            Los datos del formulario nos llegan por correo electrónico a través de Resend (resend.com), el servicio
+            que usamos para enviar los correos de la web y que trata los datos solo para entregarlos.{' '}
+            <Pendiente>[PENDIENTE: revisar con vuestro asesor la transferencia internacional de datos (Resend está en EE. UU.)]</Pendiente>
+            . No cedemos tus datos a terceros salvo obligación legal.
           </p>
 
           <h2>Cuánto tiempo los guardamos</h2>

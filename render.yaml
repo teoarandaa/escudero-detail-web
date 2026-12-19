@@ -1,6 +1,6 @@
 # Despliegue en Render con un Blueprint (New → Blueprint → este repositorio).
 # Crea dos piezas:
-#   1. escudero-detail        → la web en Next.js: páginas, portafolio y API de medidas.
+#   1. escudero-detail        → la web en Next.js: páginas, portafolio, medidas y reservas.
 #   2. escudero-detail-cache  → Key Value (compatible con Redis) para la caché y los topes.
 # Ver README → "Publicar en Render".
 services:
@@ -22,6 +22,11 @@ services:
     envVars:
       # Token de la cuenta de Apify (medidas oficiales). Render lo pide al crear el Blueprint.
       - key: APIFY_TOKEN
+        sync: false
+      # Clave de Resend para enviar las reservas por correo (README → "Reservas por correo").
+      # Con dominio propio verificado en Resend, añade en el panel
+      # RESERVAS_DE=Escudero Detail <reservas@tudominio.com> (confirmación al cliente).
+      - key: RESEND_API_KEY
         sync: false
       # Portafolio desde Google Drive: ID de la carpeta pública y clave de la API.
       # Se pueden dejar vacíos: entonces se usa public/assets/portfolio/galeria.json.
