@@ -1,0 +1,11 @@
+{
+  "name": "escudero-detail-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web de Escudero Detail: servicios, calculadora de precios, reservas y portafolio.",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node --test \"tests/**/*.test.js\""
+  }
+}

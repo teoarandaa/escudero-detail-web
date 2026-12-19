@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="es" class="no-js">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Escudero Detail · Detailing y limpieza profesional de coches</title>
+    <meta
+      name="description"
+      content="Limpieza integral, interior, exterior y tapicería para tu coche. Calcula al momento tu precio orientativo según el modelo y el estado del coche, y reserva online."
+    />
+    <meta name="theme-color" content="#0a0a0a" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Escudero Detail · Detailing profesional" />
+    <meta property="og:description" content="Calcula el precio de la limpieza de tu coche y reserva online." />
+    <meta property="og:image" content="assets/img/og-image.png" />
+    <meta property="og:locale" content="es_ES" />
+    <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="assets/img/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="assets/img/favicon-180.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Jost:wght@300;400;500&display=swap"
+    />
+    <link rel="stylesheet" href="assets/css/styles.css" />
+    <script>
+      document.documentElement.classList.replace('no-js', 'js');
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "AutoWash",
+        "name": "Escudero Detail",
+        "description": "Detailing y limpieza profesional de coches: integral, interior, exterior y tapicería.",
+        "email": "escuderodetail@gmail.com",
+        "logo": "assets/img/favicon-512.png",
+        "priceRange": "30 € – 365 €"
+      }
+    </script>
+  </head>
+  <body class="pagina-inicio">
+    <a class="saltar" href="#contenido">Saltar al contenido</a>
+
+    <!-- ============ CABECERA ============ -->
+    <header class="header" data-header>
+      <div class="container header__inner">
+        <a class="marca" href="./" aria-label="Escudero Detail, inicio">
+          <img class="marca__mono" src="assets/img/monograma.svg" alt="" width="46" height="33" />
+          <img class="marca__wordmark" src="assets/img/wordmark.svg" alt="" width="112" height="33" />
+        </a>
+        <button class="menu-btn" type="button" aria-label="Abrir menú" aria-expanded="false" aria-controls="nav" data-menu-btn>
+          <span></span><span></span><span></span>
+        </button>
+        <nav class="nav" id="nav" aria-label="Principal" data-nav>
+          <ul class="nav__links">
+            <li><a class="nav__link" href="#servicios" data-seccion="servicios">Servicios</a></li>
+            <li><a class="nav__link" href="#calculadora" data-seccion="calculadora">Calculadora</a></li>
+            <li><a class="nav__link" href="#reservas" data-seccion="reservas">Reservas</a></li>
+            <li><a class="nav__link" href="nosotros.html">Nosotros</a></li>
+            <li><a class="nav__link" href="nosotros.html#portafolio">Portafolio</a></li>
+          </ul>
+          <a class="btn btn--linea nav__cta" href="#reservas">Reservar</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="contenido">
+      <!-- ============ PORTADA ============ -->
+      <section class="hero" id="inicio" aria-labelledby="hero-titulo">
+        <div class="hero__fondo" data-hero-fondo></div>
+        <img class="hero__mono" src="assets/img/monograma.svg" alt="" aria-hidden="true" />
+        <div class="hero__lineas" aria-hidden="true"></div>
+        <div class="hero__contenido">
+          <img class="hero__logo anim" src="assets/img/logo.svg" alt="Escudero Detail" width="210" height="154" />
+          <h1 class="hero__titulo anim" id="hero-titulo" style="--delay: 0.15s">
+            El arte de cuidar<br /><em>cada detalle</em>
+          </h1>
+          <p class="hero__texto anim" style="--delay: 0.3s">
+            Limpieza integral, interior, exterior y tapicería. Calcula al momento el precio orientativo para tu coche y
+            reserva en dos minutos.
+          </p>
+          <div class="hero__acciones anim" style="--delay: 0.45s">
+            <a class="btn btn--oro" href="#calculadora">
+              Calcular mi precio
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>
+            </a>
+            <a class="btn btn--linea" href="#servicios">Ver servicios</a>
+          </div>
+        </div>
+        <a class="hero__scroll" href="#servicios" aria-label="Ir a servicios">Descubrir</a>
+      </section>
+
+      <!-- Franja de ventajas -->
+      <div class="ventajas">
+        <ul class="container ventajas__lista">
+          <li class="ventaja revelar">
+            <span class="ventaja__num">01</span>
+            <span class="ventaja__texto">Presupuesto al instante<small>Según el modelo y el estado de tu coche</small></span>
+          </li>
+          <li class="ventaja revelar" style="--delay: 0.1s">
+            <span class="ventaja__num">02</span>
+            <span class="ventaja__texto">Reserva online<small>Envía tu solicitud en dos minutos</small></span>
+          </li>
+          <li class="ventaja revelar" style="--delay: 0.2s">
+            <span class="ventaja__num">03</span>
+            <span class="ventaja__texto">Precio confirmado en persona<small>El precio final se cierra al ver tu coche</small></span>
+          </li>
+        </ul>
+      </div>
+
+      <!-- ============ SERVICIOS ============ -->
+      <section class="seccion" id="servicios" aria-labelledby="servicios-titulo">
+        <div class="container">
+          <header class="cabecera-seccion revelar">
+            <span class="eyebrow">Servicios</span>
+            <h2 class="titulo" id="servicios-titulo">Servicios y <em>precios</em></h2>
+            <p class="lead">
+              Cada coche es distinto. Por eso el precio depende del tamaño del vehículo y de su estado. Estos son nuestros
+              servicios y la tarifa completa.
+            </p>
+          </header>
+
+          <div class="servicios-grid revelar" data-servicios>
+            <noscript><p>Activa JavaScript para ver los servicios y precios.</p></noscript>
+          </div>
+
+          <div class="extras-banda revelar">
+            <span class="extras-banda__titulo">Extras</span>
+            <ul class="extras-banda__lista" data-extras></ul>
+          </div>
+
+          <div class="tarifas" id="tarifas">
+            <div class="tarifas__cabecera revelar">
+              <div>
+                <span class="eyebrow">Tarifas</span>
+                <h3 class="tarifas__titulo">Tabla de precios completa</h3>
+              </div>
+              <div class="tabs" role="tablist" aria-label="Servicio" data-tarifas-tabs></div>
+            </div>
+            <div class="tabla-wrap revelar" data-tarifas-tabla aria-live="polite"></div>
+            <p class="tarifas__nota">
+              Precios en euros. El nivel «Muy sucio» se presupuesta con fotos antes de ir. El precio final
+              se confirma al ver el coche.
+            </p>
+
+            <div class="tallas" data-tallas></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ CALCULADORA ============ -->
+      <section class="seccion seccion--alt seccion--borde" id="calculadora" aria-labelledby="calc-titulo">
+        <div class="container">
+          <header class="cabecera-seccion revelar">
+            <span class="eyebrow">Calculadora</span>
+            <h2 class="titulo" id="calc-titulo">Calcula tu <em>precio</em></h2>
+            <p class="lead">
+              Elige tu coche, el servicio y cómo está. Te damos un precio orientativo al momento; el precio final lo
+              confirmamos al ver el coche en persona.
+            </p>
+          </header>
+
+          <form class="calc" data-calc novalidate onsubmit="return false">
+            <div class="calc__pasos">
+              <!-- Paso 1: coche -->
+              <fieldset class="paso">
+                <legend class="sr-only">Paso 1: tu coche</legend>
+                <div class="paso__cab" aria-hidden="true">
+                  <span class="paso__num">01</span>
+                  <h3 class="paso__titulo">Tu coche</h3>
+                </div>
+
+                <div class="tabs modo-tabs" role="tablist" aria-label="Cómo indicar el coche">
+                  <button class="tab" type="button" role="tab" id="modo-tab-modelo" aria-selected="true" aria-controls="modo-modelo" data-modo="modelo">
+                    Buscar modelo
+                  </button>
+                  <button class="tab" type="button" role="tab" id="modo-tab-talla" aria-selected="false" aria-controls="modo-talla" data-modo="talla" tabindex="-1">
+                    Elegir tamaño
+                  </button>
+                  <button class="tab" type="button" role="tab" id="modo-tab-medidas" aria-selected="false" aria-controls="modo-medidas" data-modo="medidas" tabindex="-1">
+                    Medidas
+                  </button>
+                </div>
+
+                <!-- Modo: buscar modelo -->
+                <div id="modo-modelo" role="tabpanel" aria-labelledby="modo-tab-modelo" data-panel="modelo">
+                  <div class="buscador">
+                    <label class="sr-only" for="buscar-coche">Marca y modelo</label>
+                    <svg class="buscador__lupa" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                      <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
+                    </svg>
+                    <input
+                      class="campo-input buscador__input"
+                      id="buscar-coche"
+                      type="text"
+                      placeholder="Escribe marca y modelo: Seat León, Golf, Qashqai…"
+                      autocomplete="off"
+                      spellcheck="false"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded="false"
+                      aria-controls="lista-coches"
+                      data-buscador
+                    />
+                    <ul class="buscador__lista" id="lista-coches" role="listbox" aria-label="Modelos" hidden data-lista></ul>
+                  </div>
+                  <div class="coche-ficha" data-ficha hidden aria-live="polite"></div>
+                  <p class="nota-pequena">
+                    ¿No encuentras tu coche?
+                    <button class="enlace" type="button" data-ir-modo="talla">Elige el tamaño</button>
+                  </p>
+                </div>
+
+                <!-- Modo: elegir tamaño -->
+                <div id="modo-talla" role="tabpanel" aria-labelledby="modo-tab-talla" data-panel="talla" hidden>
+                  <div class="opciones opciones--4" data-opciones-talla></div>
+                </div>
+
+                <!-- Modo: medidas manuales -->
+                <div id="modo-medidas" role="tabpanel" aria-labelledby="modo-tab-medidas" data-panel="medidas" hidden>
+                  <p class="paso__ayuda" style="margin-top: 0">
+                    Mira la ficha técnica de tu coche. Ancho sin retrovisores. Puedes escribir metros (4,28) o milímetros (4280).
+                  </p>
+                  <div class="medidas">
+                    <div class="campo">
+                      <label for="m-largo">Largo</label>
+                      <input id="m-largo" type="text" inputmode="decimal" placeholder="4,28" data-medida="largo" />
+                    </div>
+                    <div class="campo">
+                      <label for="m-ancho">Ancho</label>
+                      <input id="m-ancho" type="text" inputmode="decimal" placeholder="1,79" data-medida="ancho" />
+                    </div>
+                    <div class="campo">
+                      <label for="m-alto">Alto</label>
+                      <input id="m-alto" type="text" inputmode="decimal" placeholder="1,46" data-medida="alto" />
+                    </div>
+                  </div>
+                  <div class="coche-ficha" data-ficha-medidas hidden aria-live="polite"></div>
+                </div>
+              </fieldset>
+
+              <!-- Paso 2: servicio -->
+              <fieldset class="paso">
+                <legend class="sr-only">Paso 2: servicio</legend>
+                <div class="paso__cab" aria-hidden="true">
+                  <span class="paso__num">02</span>
+                  <h3 class="paso__titulo">Servicio</h3>
+                </div>
+                <p class="paso__ayuda">Marca las zonas a limpiar. Las tres juntas son la limpieza integral.</p>
+                <div class="opciones opciones--3" data-opciones-zona></div>
+              </fieldset>
+
+              <!-- Paso 3: estado -->
+              <fieldset class="paso">
+                <legend class="sr-only">Paso 3: estado del coche</legend>
+                <div class="paso__cab" aria-hidden="true">
+                  <span class="paso__num">03</span>
+                  <h3 class="paso__titulo">¿Cómo está tu coche?</h3>
+                </div>
+                <div class="opciones opciones--2" data-opciones-nivel></div>
+                <div class="aviso" data-aviso-fotos hidden>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" />
+                  </svg>
+                  <span>El estado «Muy sucio» se presupuesta con fotos antes de ir. Tras recibir tu solicitud te pediremos unas fotos del coche.</span>
+                </div>
+              </fieldset>
+
+              <!-- Paso 4: extras -->
+              <fieldset class="paso">
+                <legend class="sr-only">Paso 4: extras</legend>
+                <div class="paso__cab" aria-hidden="true">
+                  <span class="paso__num">04</span>
+                  <h3 class="paso__titulo">Extras <span style="color: var(--gris-5); font-size: 0.6em">(opcional)</span></h3>
+                </div>
+                <div class="opciones opciones--2" data-opciones-extra></div>
+              </fieldset>
+            </div>
+
+            <!-- Resumen -->
+            <aside class="resumen" aria-labelledby="resumen-titulo" data-resumen>
+              <span class="resumen__etiqueta" id="resumen-titulo">Precio orientativo</span>
+              <div class="resumen__precio resumen__precio--vacio" aria-live="polite" data-total>—</div>
+              <div class="resumen__sub" data-subtitulo>Completa los pasos para ver tu precio</div>
+              <ul class="resumen__lineas" data-lineas></ul>
+              <p class="resumen__disclaimer">
+                Precio orientativo. El precio final se da cuando veamos el coche en persona, según el estado real de cada
+                zona.
+              </p>
+              <button class="btn btn--oro btn--bloque" type="button" data-reservar disabled>
+                Reservar con estos datos
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>
+              </button>
+              <p class="resumen__faltan" data-faltan></p>
+            </aside>
+          </form>
+        </div>
+
+        <div class="calc-barra" data-calc-barra aria-hidden="true">
+          <div class="calc-barra__precio"><small>Precio orientativo</small><span data-barra-total>—</span></div>
+          <button class="btn btn--oro" type="button" data-reservar-barra disabled tabindex="-1">Reservar</button>
+        </div>
+      </section>
+
+      <!-- ============ RESERVAS ============ -->
+      <section class="seccion seccion--borde" id="reservas" aria-labelledby="reservas-titulo">
+        <div class="container reserva">
+          <div class="reserva__info revelar">
+            <span class="eyebrow">Reservas</span>
+            <h2 class="titulo" id="reservas-titulo">Reserva tu <em>cita</em></h2>
+            <p class="lead">
+              Envíanos tu solicitud desde aquí mismo. Te responderemos por correo para confirmar el día, la hora y el
+              precio final.
+            </p>
+            <ol class="pasos-reserva">
+              <li><b>Envía tu solicitud</b><span>Con tus datos y, si quieres, el presupuesto de la calculadora.</span></li>
+              <li><b>Te confirmamos</b><span>Respondemos con la fecha disponible y cualquier duda sobre tu coche.</span></li>
+              <li><b>Dejamos tu coche impecable</b><span>Revisamos el coche en persona y cerramos el precio final.</span></li>
+            </ol>
+            <div class="contacto-directo">
+              <small>¿Prefieres escribirnos?</small>
+              <a href="mailto:escuderodetail@gmail.com" data-config-email>escuderodetail@gmail.com</a>
+            </div>
+          </div>
+
+          <div class="revelar" style="--delay: 0.1s">
+            <form class="formulario" data-reserva novalidate>
+              <div class="presupuesto-adjunto" data-adjunto hidden>
+                <div class="presupuesto-adjunto__cab">
+                  <span class="presupuesto-adjunto__titulo">Presupuesto de la calculadora</span>
+                  <button class="presupuesto-adjunto__quitar" type="button" data-quitar-adjunto>Quitar</button>
+                </div>
+                <dl data-adjunto-datos></dl>
+              </div>
+
+              <div class="form-grid">
+                <div class="campo">
+                  <label for="r-nombre">Nombre</label>
+                  <input id="r-nombre" name="nombre" type="text" autocomplete="name" required />
+                  <span class="campo__error" aria-live="polite"></span>
+                </div>
+                <div class="campo">
+                  <label for="r-telefono">Teléfono</label>
+                  <input id="r-telefono" name="telefono" type="tel" autocomplete="tel" inputmode="tel" required />
+                  <span class="campo__error" aria-live="polite"></span>
+                </div>
+                <div class="campo campo--full">
+                  <label for="r-email">Correo electrónico</label>
+                  <input id="r-email" name="email" type="email" autocomplete="email" required />
+                  <span class="campo__error" aria-live="polite"></span>
+                </div>
+                <div class="campo">
+                  <label for="r-vehiculo">Coche (marca y modelo)</label>
+                  <input id="r-vehiculo" name="vehiculo" type="text" placeholder="Ej.: Seat León" required />
+                  <span class="campo__error" aria-live="polite"></span>
+                </div>
+                <div class="campo" data-campo-servicio>
+                  <label for="r-servicio">Servicio</label>
+                  <select id="r-servicio" name="servicio" required>
+                    <option value="">Elige un servicio</option>
+                    <option>Limpieza integral</option>
+                    <option>Interior</option>
+                    <option>Exterior</option>
+                    <option>Tapicería</option>
+                    <option>Interior + tapicería</option>
+                    <option>No lo sé, necesito consejo</option>
+                  </select>
+                  <span class="campo__error" aria-live="polite"></span>
+                </div>
+                <div class="campo campo--full">
+                  <label for="r-direccion">Dirección o localidad del servicio</label>
+                  <input id="r-direccion" name="direccion" type="text" autocomplete="street-address" required />
+                  <span class="campo__error" aria-live="polite"></span>
+                </div>
+                <div class="campo">
+                  <label for="r-fecha">Fecha preferida <span class="opcional">(opcional)</span></label>
+                  <input id="r-fecha" name="fecha" type="date" />
+                  <span class="campo__error" aria-live="polite"></span>
+                </div>
+                <div class="campo">
+                  <label for="r-franja">Franja horaria</label>
+                  <select id="r-franja" name="franja">
+                    <option>Indiferente</option>
+                    <option>Mañana</option>
+                    <option>Tarde</option>
+                  </select>
+                </div>
+                <div class="campo campo--full">
+                  <label for="r-mensaje">Comentarios <span class="opcional">(opcional)</span></label>
+                  <textarea id="r-mensaje" name="mensaje" placeholder="Cualquier detalle que debamos saber: manchas, olores, mascotas…"></textarea>
+                </div>
+                <div class="hp" aria-hidden="true">
+                  <label for="r-web">No rellenar</label>
+                  <input id="r-web" name="web" type="text" tabindex="-1" autocomplete="off" />
+                </div>
+                <div class="campo campo--full">
+                  <label class="check">
+                    <input type="checkbox" name="privacidad" required />
+                    <span>He leído y acepto la <a href="privacidad.html" target="_blank" rel="noopener">política de privacidad</a>.</span>
+                  </label>
+                  <span class="campo__error" aria-live="polite"></span>
+                </div>
+              </div>
+
+              <div class="form-pie">
+                <div class="form-estado" data-estado hidden role="status"></div>
+                <button class="btn btn--oro btn--bloque" type="submit" data-enviar>
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span data-enviar-texto>Enviar solicitud</span>
+                </button>
+              </div>
+            </form>
+
+            <div class="exito" data-exito hidden tabindex="-1">
+              <svg class="exito__icono" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true">
+                <circle cx="32" cy="32" r="30" /><path d="m20 33 8 8 16-18" />
+              </svg>
+              <h3>Solicitud enviada</h3>
+              <p>Gracias. Hemos recibido tu solicitud y te responderemos por correo lo antes posible para confirmar la cita.</p>
+              <button class="btn btn--linea" type="button" data-nueva>Enviar otra solicitud</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ CTA a Nosotros / Portafolio ============ -->
+      <section class="cta-banda" aria-labelledby="cta-titulo">
+        <div class="container revelar">
+          <span class="eyebrow eyebrow--centro">Portafolio</span>
+          <h2 class="titulo" id="cta-titulo">Conoce quiénes somos y <em>nuestro trabajo</em></h2>
+          <p class="lead">Detrás de cada coche hay horas de cuidado. Mira los resultados.</p>
+          <a class="btn btn--linea" href="nosotros.html">
+            Ver nosotros y portafolio
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" /></svg>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <!-- ============ PIE ============ -->
+    <footer class="footer">
+      <div class="container">
+        <div class="footer__grid">
+          <div>
+            <img class="footer__logo" src="assets/img/logo.svg" alt="Escudero Detail" width="150" height="110" />
+            <p class="footer__lema">Detailing y limpieza profesional de coches. Cuidamos cada detalle.</p>
+          </div>
+          <div>
+            <h2 class="footer__titulo">Web</h2>
+            <ul class="footer__lista">
+              <li><a href="#servicios">Servicios</a></li>
+              <li><a href="#calculadora">Calculadora</a></li>
+              <li><a href="#reservas">Reservas</a></li>
+              <li><a href="nosotros.html">Quiénes somos</a></li>
+              <li><a href="nosotros.html#portafolio">Portafolio</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2 class="footer__titulo">Contacto</h2>
+            <ul class="footer__lista" data-footer-contacto>
+              <li><a href="mailto:escuderodetail@gmail.com" data-config-email>escuderodetail@gmail.com</a></li>
+            </ul>
+          </div>
+        </div>
+        <div class="footer__base">
+          <span>© <span data-anio>2026</span> Escudero Detail</span>
+          <a href="privacidad.html">Aviso legal y privacidad</a>
+        </div>
+      </div>
+    </footer>
+
+    <script type="module" src="assets/js/main.js"></script>
+    <script type="module" src="assets/js/servicios.js"></script>
+    <script type="module" src="assets/js/calculadora.js"></script>
+    <script type="module" src="assets/js/reservas.js"></script>
+  </body>
+</html>
