@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CONFIG } from '@/lib/config';
-import { enviarCorreo } from '@/lib/mailer';
+import { enviarCorreo, ErrorEnvio } from '@/lib/mailer';
 import { usePresupuesto, type PresupuestoCalculado } from './Presupuesto';
 
 /**
@@ -119,6 +119,28 @@ function MensajeError({ mensaje }: { mensaje?: string }) {
   );
 }
 
+/** Segundos tras los que se avisa de que el envío va lento. */
+const AVISO_LENTO_MS = 8000;
+
+/** Mensaje para el cliente según por qué falló el envío. */
+function mensajeDeError(err: unknown): React.ReactNode {
+  const email = CONFIG.negocio.email;
+  const enlace = <a href={`mailto:${email}`}>{email}</a>;
+  const motivo = err instanceof ErrorEnvio ? err.motivo : 'proveedor';
+  if (motivo === 'activacion') {
+    return <>Las reservas online aún no están activadas. Mientras tanto, escríbenos a {enlace}.</>;
+  }
+  if (motivo === 'tiempo') {
+    return (
+      <>
+        El servicio de correo no ha respondido a tiempo y no sabemos si tu solicitud ha llegado. Escríbenos a {enlace}{' '}
+        para confirmarla o inténtalo de nuevo en unos minutos.
+      </>
+    );
+  }
+  return <>No hemos podido enviar tu solicitud. Inténtalo de nuevo en unos minutos o escríbenos a {enlace}.</>;
+}
+
 export default function Reservas() {
   const { adjunto, quitarAdjunto } = usePresupuesto();
   const p = adjunto?.presupuesto ?? null;
@@ -128,6 +150,7 @@ export default function Reservas() {
   const [errores, setErrores] = useState<Partial<Record<Validable, string>>>({});
   const [aviso, setAviso] = useState<{ contenido: React.ReactNode; validacion: boolean } | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [lento, setLento] = useState(false);
   const [exito, setExito] = useState(false);
   const [minFecha, setMinFecha] = useState<string>();
 
@@ -137,6 +160,16 @@ export default function Reservas() {
 
   // La fecha mínima depende del día del navegador
   useEffect(() => setMinFecha(manana()), []);
+
+  // Si el envío tarda, se avisa (el servicio de correo a veces va lento)
+  useEffect(() => {
+    if (!enviando) {
+      setLento(false);
+      return;
+    }
+    const t = setTimeout(() => setLento(true), AVISO_LENTO_MS);
+    return () => clearTimeout(t);
+  }, [enviando]);
 
   // Presupuesto que llega desde la calculadora
   useEffect(() => {
@@ -208,16 +241,12 @@ export default function Reservas() {
       setExito(true);
     } catch (err) {
       console.error('No se pudo enviar la solicitud:', err);
-      const email = CONFIG.negocio.email;
-      setAviso({
-        contenido: (
-          <>
-            No hemos podido enviar tu solicitud. Inténtalo de nuevo en unos minutos o escríbenos a{' '}
-            <a href={`mailto:${email}`}>{email}</a>.
-          </>
-        ),
-        validacion: false,
-      });
+      if (err instanceof ErrorEnvio && err.motivo === 'activacion') {
+        console.warn(
+          `FormSubmit: falta activar el formulario. Pulsa "Activate Form" en el correo que ha llegado a ${CONFIG.correo.destino} (mira en spam).`,
+        );
+      }
+      setAviso({ contenido: mensajeDeError(err), validacion: false });
     } finally {
       setEnviando(false);
     }
@@ -233,6 +262,9 @@ export default function Reservas() {
     setExito(false);
     setTimeout(() => campo('nombre')?.focus(), 0);
   };
+
+  const estado =
+    aviso?.contenido ?? (enviando && lento ? 'El envío está tardando más de lo normal. No cierres la página…' : null);
 
   const claseCampo = (c: Validable, extra = '') => `campo${extra}${errores[c] ? ' is-error' : ''}`;
   const invalido = (c: Validable) => (errores[c] === undefined ? undefined : Boolean(errores[c]));
@@ -418,8 +450,8 @@ export default function Reservas() {
             </div>
 
             <div className="form-pie">
-              <div className={`form-estado${aviso ? ' form-estado--error' : ''}`} hidden={!aviso} role="status">
-                {aviso?.contenido}
+              <div className={`form-estado${aviso ? ' form-estado--error' : ''}`} hidden={!estado} role="status">
+                {estado}
               </div>
               <button
                 className={`btn btn--oro btn--bloque${enviando ? ' is-cargando' : ''}`}

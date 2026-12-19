@@ -132,12 +132,14 @@ El botón **«Reservar con estos datos»** lleva al formulario de reservas con e
 El formulario envía el correo **desde la propia web** mediante un servicio gratuito de formularios. Por defecto usa **FormSubmit**, que no necesita registro:
 
 1. Publica la web.
-2. Envía una solicitud de prueba desde la web publicada.
+2. Envía una solicitud de prueba desde la web publicada. La web dirá **«Las reservas online aún no están activadas»**: es lo normal la primera vez.
 3. A `escuderodetail@gmail.com` llega un correo de FormSubmit con el botón **«Activate Form»**: púlsalo (mira en spam si no aparece).
-4. Desde ese momento, cada reserva llega a ese correo. Al responder, se responde directamente al cliente.
+4. Envía otra solicitud de prueba: ahora debe salir «Solicitud enviada». Desde ese momento, cada reserva llega a ese correo. Al responder, se responde directamente al cliente.
 5. Opcional: FormSubmit te da un código aleatorio. Ponlo en `correo.destino` de `lib/config.ts` en lugar del correo para que no quede a la vista en el código de la web.
 
 El cliente recibe además una confirmación automática (texto en `correo.respuestaAutomatica`; déjalo vacío para no enviarla).
+
+**Si FormSubmit va lento o no responde** (a veces tarda o se cuelga): a los 8 segundos el formulario avisa de que está tardando, y a los 30 se rinde y le ofrece al cliente escribir por correo. Nunca se queda atascado en «Enviando…». Si pasa a menudo, cambia a Web3Forms.
 
 **Alternativa: Web3Forms** (250 envíos/mes gratis). Crea una clave en <https://web3forms.com> con el correo de destino, y en `lib/config.ts` pon `proveedor: 'web3forms'` y la clave en `web3formsAccessKey`.
 
@@ -245,7 +247,7 @@ lib/
 public/assets/
   img/                      ← logo.svg, monograma.svg, wordmark.svg, favicons, og-image.png
   portfolio/galeria.json    ← portafolio sin Google Drive
-tests/   precios.test.ts · medidas.test.ts
+tests/   precios.test.ts · medidas.test.ts · correo.test.ts
 iniciar.sh · render.yaml · .env.example · next.config.ts
 ```
 
