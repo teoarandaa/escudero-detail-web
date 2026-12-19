@@ -1,11 +1,19 @@
 {
   "name": "escudero-detail-web",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "Web de Escudero Detail: servicios, calculadora de precios, reservas y portafolio.",
+  "description": "Web de Escudero Detail: servicios, calculadora de precios, reservas y portafolio, con un pequeño backend para las medidas de los coches.",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "start": "python3 -m http.server 8080",
+    "start": "node server/index.js",
+    "dev": "node --env-file-if-exists=.env --watch server/index.js",
     "test": "node --test \"tests/**/*.test.js\""
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "redis": "^5.12.5"
   }
 }

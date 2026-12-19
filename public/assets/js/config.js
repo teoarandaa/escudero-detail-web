@@ -36,6 +36,20 @@ export const CONFIG = {
   },
 
   /**
+   * Backend en Render (ver README → "Publicar en Render").
+   * Da a la calculadora las medidas oficiales de cars-data.com (vía Apify) y
+   * permite buscar cualquier coche de su catálogo.
+   *
+   * url: dirección del servicio "escudero-detail-api" que crea Render, sin
+   *      barra al final. Si Render le da otro nombre, cámbialo aquí.
+   *      Vacío = la calculadora usa solo las medidas aproximadas de la lista.
+   * En local (npm start → http://localhost:8080) se usa el mismo servidor.
+   */
+  api: {
+    url: 'https://escudero-detail-api.onrender.com',
+  },
+
+  /**
    * Portafolio desde Google Drive (ver README → "Fotos desde Google Drive").
    * Deja los dos campos vacíos para usar assets/portfolio/galeria.json.
    */

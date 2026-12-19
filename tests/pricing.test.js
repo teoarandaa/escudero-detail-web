@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {
   indiceTamano, tallaPorIndice, clasificarMedidasMm, precioZona,
   calcularPresupuesto, precioDesde, precioExtra,
-} from '../assets/js/pricing.js';
-import { TALLAS, NIVELES, PRECIOS } from '../assets/js/data/precios.js';
-import { COCHES } from '../assets/js/data/coches.js';
+} from '../public/assets/js/pricing.js';
+import { TALLAS, NIVELES, PRECIOS } from '../public/assets/js/data/precios.js';
+import { COCHES } from '../public/assets/js/data/coches.js';
 
 test('índice y talla coinciden con los ejemplos del PDF', () => {
   const ejemplos = [

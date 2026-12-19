@@ -1,6 +1,6 @@
 # Escudero Detail · Web
 
-Web estática (HTML, CSS y JavaScript, sin dependencias) para **Escudero Detail**.
+Web de **Escudero Detail**: páginas estáticas (HTML, CSS y JavaScript, carpeta `public/`) y un pequeño backend en Node (carpeta `server/`) que da a la calculadora las medidas oficiales de cada coche.
 
 | Página | Secciones |
 | --- | --- |
@@ -14,17 +14,41 @@ Estilo: negro, blanco y grises con detalles en dorado. Tipografías Cormorant Ga
 
 ## Ver la web en tu ordenador
 
-Hace falta un servidor local (los módulos JavaScript no se cargan abriendo el archivo con doble clic):
+Hace falta Node.js 20 o superior:
 
 ```bash
-python3 -m http.server 8080
+npm install
 ```
 
-y abre <http://localhost:8080>.
+```bash
+npm start
+```
 
-## Publicarla
+y abre <http://localhost:8080>. El mismo servidor sirve la web y el backend.
 
-Es una web estática: sirve cualquier hosting (Hostinger, Netlify, Vercel, GitHub Pages…). Basta con subir **todos los archivos** de esta carpeta tal cual.
+Sin token de Apify la calculadora funciona igual, con las medidas aproximadas de la lista propia. Para probar las medidas oficiales, copia `.env.example` como `.env`, pon tu `APIFY_TOKEN` y arranca con `npm run dev`.
+
+## Publicar en Render
+
+El archivo `render.yaml` es un *Blueprint*: Render crea todo de una vez, en plan gratuito.
+
+| Pieza | Qué es |
+| --- | --- |
+| `escudero-detail` | La web (carpeta `public/`), servida desde la CDN de Render. Nunca se «duerme». |
+| `escudero-detail-api` | El backend de medidas. Guarda el token de Apify, la caché y los topes de gasto. |
+| `escudero-detail-cache` | Key Value (compatible con Redis): la caché sobrevive a los reinicios del backend. |
+
+1. **Cuenta de Apify** (mejor a nombre del negocio): regístrate en <https://apify.com> con el plan gratuito, que incluye 5 $ de uso al mes sin tarjeta. Copia el token en *Settings → API & Integrations → Personal API tokens*.
+2. **Render**: *New → Blueprint*, conecta este repositorio de GitHub y acepta. Render pedirá `APIFY_TOKEN`: pega el token.
+3. **Comprueba las direcciones**: si Render no ha podido usar los nombres `escudero-detail` y `escudero-detail-api` y les ha añadido un sufijo, cambia:
+   - `api.url` en `public/assets/js/config.js` por la dirección real del backend;
+   - `ORIGENES_PERMITIDOS` en el panel del backend por la dirección real de la web.
+4. **Dominio propio** (cuando lo tengáis): añádelo en la web (`escudero-detail` → *Settings → Custom Domains*) y súmalo a `ORIGENES_PERMITIDOS`, separado por una coma.
+5. Haz una reserva de prueba para activar FormSubmit (ver «Reservas por correo»).
+
+**Plan gratuito del backend**: si nadie entra en 15 minutos, Render lo duerme y tarda alrededor de un minuto en despertar. La web lo despierta en cuanto se carga la página. Mientras tanto la calculadora ya da el precio con las medidas aproximadas, y lo corrige en cuanto llegan las oficiales. Para que no se duerma nunca, cambia `escudero-detail-api` al plan *Starter* (unos 7 $ al mes).
+
+**Otro hosting para la web**: la carpeta `public/` funciona en cualquier hosting estático. Solo hay que apuntar `api.url` al backend y añadir esa web a `ORIGENES_PERMITIDOS`.
 
 ---
 
@@ -32,16 +56,17 @@ Es una web estática: sirve cualquier hosting (Hostinger, Netlify, Vercel, GitHu
 
 | Quiero cambiar… | Archivo |
 | --- | --- |
-| Correo, teléfono, Instagram, zona, envío de correos, Google Drive, fotos de portada | `assets/js/config.js` |
-| Precios, tallas, niveles de suciedad, servicios y **extras** | `assets/js/data/precios.js` |
-| Coches de la calculadora (medidas) | `assets/js/data/coches.js` |
-| Textos de portada, reservas, etc. | `index.html` |
-| Texto de «Quiénes somos» | `nosotros.html` |
-| Colores y diseño | `assets/css/styles.css` (variables al principio) |
+| Correo, teléfono, Instagram, zona, envío de correos, Google Drive, fotos de portada, dirección del backend | `public/assets/js/config.js` |
+| Precios, tallas, niveles de suciedad, servicios y **extras** | `public/assets/js/data/precios.js` |
+| Lista rápida de coches (medidas aproximadas) | `public/assets/js/data/coches.js` |
+| Textos de portada, reservas, etc. | `public/index.html` |
+| Texto de «Quiénes somos» | `public/nosotros.html` |
+| Colores y diseño | `public/assets/css/styles.css` (variables al principio) |
+| Token de Apify, topes de gasto, webs permitidas | Variables del backend en Render (ver `.env.example`) |
 
 ### Precios
 
-`assets/js/data/precios.js` es una copia de la **Tabla de precios Escudero Detail** (interior, exterior y tapicería por talla y nivel). La limpieza integral es la suma de las tres zonas, igual que la tabla *Total*. Las tarjetas de servicios, la tabla de tarifas y la calculadora salen de este archivo: si cambias un número, cambia en toda la web.
+`public/assets/js/data/precios.js` es una copia de la **Tabla de precios Escudero Detail** (interior, exterior y tapicería por talla y nivel). La limpieza integral es la suma de las tres zonas, igual que la tabla *Total*. Las tarjetas de servicios, la tabla de tarifas y la calculadora salen de este archivo: si cambias un número, cambia en toda la web.
 
 ### Extras (pendiente)
 
@@ -57,7 +82,7 @@ precio: [15, 20, 25, 30],   // o un precio por talla [S, M, L, XL]
 ## Calculadora
 
 1. **Tu coche**, de tres formas:
-   - **Buscar modelo**: buscador con ~460 modelos (43 marcas) habituales en España, con largo, ancho y alto.
+   - **Buscar modelo**: buscador instantáneo con ~460 modelos (43 marcas) habituales en España. Si el coche no está, ofrece **buscarlo en la base completa** de cars-data.com (más de 100.000 versiones).
    - **Elegir tamaño**: S, M, L o XL con ejemplos.
    - **Medidas**: el cliente escribe largo, ancho y alto de la ficha técnica.
 2. **Servicio**: interior, exterior y/o tapicería (las tres = integral).
@@ -68,11 +93,25 @@ La talla se calcula con la fórmula del documento: **I = L × A × (1 + 0,25 × 
 
 El botón **«Reservar con estos datos»** lleva al formulario de reservas con el presupuesto adjunto, y el presupuesto completo (coche, talla, medidas, desglose y precio) llega en el correo.
 
-### ¿Por qué una base de coches propia y no una API?
+### Medidas: lista rápida + medidas oficiales de cars-data.com
 
-Las APIs gratuitas o baratas de medidas de coches cubren sobre todo el mercado estadounidense, y les faltan muchas marcas habituales en España (Seat, Cupra, Dacia, Peugeot, Renault…). Las que cubren el mercado europeo cobran por consulta y suelen pedir una clave secreta, que no se puede poner en una web estática sin montar un servidor.
+- **Lista rápida** (`coches.js`): las sugerencias del buscador y el primer precio salen de una lista propia, gratis e instantánea. Sus medidas son aproximadas.
+- **Medidas oficiales**: al elegir un coche, el backend pide sus medidas a **cars-data.com** a través de su actor de Apify ([carsdatacom/car-specs-api](https://apify.com/carsdatacom/car-specs-api)). La ficha pasa a «Medidas oficiales» y, si cambia la talla, el precio se corrige solo. Se usa el ancho de carrocería **sin retrovisores**, que es el de la fórmula.
+- **Base completa**: si el coche no está en la lista, el cliente puede buscarlo entre más de 100.000 versiones y elegir la suya.
+- Si el backend no responde, no encuentra el coche o se ha llegado a un tope, la calculadora sigue funcionando con la lista rápida («Medidas aproximadas»).
 
-Por eso la calculadora usa una lista propia de modelos: es gratis, instantánea, funciona sin conexión a terceros y se puede ampliar copiando una línea. Las medidas son aproximadas (de la ficha técnica de cada generación). Si un modelo cae en una talla que no os cuadra, corregid sus medidas en `coches.js`. Si en el futuro queréis una API de pago, el punto de enganche es la función `buscar()` de `assets/js/calculadora.js`.
+**Coste.** Apify cobra por consulta (*pay per event*): una búsqueda y una ficha por cada coche nuevo. La ficha de Apify anuncia desde 2,10 $ por 1.000 búsquedas, pero la documentación de cars-data.com da precios más altos para su propia API: 0,005 $ por búsqueda y 0,05 $ por ficha. Para saber cuál aplica, mirad la pestaña *Pricing* del actor antes de empezar. Con los precios altos, cada coche nuevo cuesta unos 5,5 céntimos de dólar. Además, todo lo consultado se guarda en la caché (las búsquedas 30 días y las medidas un año), así que **cada coche se paga una sola vez**.
+
+**Topes de gasto**:
+- En el backend, `LIMITE_POR_IP_HORA` (20) y `LIMITE_POR_DIA` (150) llamadas a Apify.
+- En Apify, el plan gratuito se corta al llegar a los 5 $ del mes, así que no hay sorpresas.
+- En un plan de pago, poned un límite de uso mensual en la parte de facturación de Apify.
+
+**Condiciones de cars-data.com** ([API Terms](https://cars-data.com/en/api/terms)):
+- **Atribución**: hay que mostrar un enlace visible «Datos de cars-data.com», y la calculadora ya lo hace.
+- **Caché**: se puede guardar lo que los clientes consultan de verdad, pero no está permitido descargar el catálogo entero. Por eso el backend nunca hace consultas por su cuenta.
+
+**Por comprobar con datos reales:** el backend lee la respuesta del actor de forma flexible, pero hasta las primeras consultas reales no se ha podido ver su formato exacto. Si con algún modelo de la lista no encuentra la versión correcta, se queda en «Medidas aproximadas», nunca en las medidas de otro coche. El emparejamiento está en `server/medidas.js` (`elegirVariante`).
 
 ---
 
@@ -118,7 +157,7 @@ La clave queda visible en el código de la página. Es normal para este tipo de 
 
 **Pies de foto**: en Drive, clic derecho sobre la foto → *Información del archivo* → **Descripción**. Si no tiene descripción, se usa el nombre del archivo (salvo nombres de cámara como `IMG_1234`).
 
-**Sin Google Drive**: deja `folderId` y `apiKey` vacíos, copia las fotos en `assets/portfolio/` y lístalas en `assets/portfolio/galeria.json`:
+**Sin Google Drive**: deja `folderId` y `apiKey` vacíos, copia las fotos en `public/assets/portfolio/` y lístalas en `public/assets/portfolio/galeria.json`:
 
 ```json
 [{ "src": "assets/portfolio/golf-interior.jpg", "titulo": "VW Golf · interior", "categoria": "Interior" }]
@@ -128,13 +167,15 @@ Mientras no haya fotos, el portafolio muestra huecos con el logo y el texto «Mu
 
 ### Otras fotos
 
-- **Portada**: `imagenPortada: 'assets/img/portada.jpg'` en `config.js` (se oscurece automáticamente para que el texto se lea).
+- **Portada**: copia la foto en `public/assets/img/` y pon `imagenPortada: 'assets/img/portada.jpg'` en `config.js` (se oscurece automáticamente para que el texto se lea).
 - **Quiénes somos**: `imagenNosotros: 'assets/img/equipo.jpg'`.
 
 ---
 
 ## Pendientes
 
+- [ ] Cuenta de Apify y publicación en Render (ver «Publicar en Render»).
+- [ ] Revisar las primeras medidas oficiales (que cada modelo de la lista encuentre su versión) y el precio real por consulta en Apify.
 - [ ] Precios de los extras (`precios.js`).
 - [ ] Fotos: portafolio (Drive), portada y «Quiénes somos».
 - [ ] Revisar los textos provisionales: «Quiénes somos» (`nosotros.html`) y lo que incluye cada servicio (`precios.js`).
@@ -142,7 +183,7 @@ Mientras no haya fotos, el portafolio muestra huecos con el logo y el texto «Mu
 - [ ] Activar FormSubmit tras publicar (ver arriba).
 - [ ] Teléfono, Instagram y zona de servicio en `config.js`, si se quieren mostrar.
 - [ ] Correo con dominio propio, cuando exista.
-- [ ] Con el dominio definitivo: poner la URL completa en `og:image` y en el bloque `application/ld+json` de `index.html` (para que se vea bien al compartir el enlace).
+- [ ] Con el dominio definitivo: poner la URL completa en `og:image` y en el bloque `application/ld+json` de `index.html` (para que se vea bien al compartir el enlace), y añadirlo a `ORIGENES_PERMITIDOS`.
 
 ## Pruebas
 
@@ -150,21 +191,46 @@ Mientras no haya fotos, el portafolio muestra huecos con el logo y el texto «Mu
 npm test
 ```
 
-Comprueba la fórmula de tallas con los ejemplos del documento (Fiat 500 → S, Golf → M, Serie 3 → M, Passat → L, X5 → XL), que interior + exterior + tapicería = tabla Total, los extras y la base de coches.
+Comprueba:
+- **Precios**: la fórmula de tallas con los ejemplos del documento (Fiat 500 → S, Golf → M, Serie 3 → M, Passat → L, X5 → XL), que interior + exterior + tapicería = tabla *Total*, los extras y la lista de coches.
+- **Backend**, con Apify simulado:
+  - la lectura de medidas en distintos formatos, descartando el ancho con retrovisores;
+  - la elección de la versión por marca, modelo, carrocería y años;
+  - la caché: un coche se paga una sola vez, y dos peticiones simultáneas generan una sola llamada;
+  - los topes por IP y por día;
+  - las rutas HTTP y CORS.
 
 ## Estructura
 
 ```
-index.html · nosotros.html · privacidad.html
-assets/
-  css/styles.css
-  img/        logo.svg, monograma.svg, wordmark.svg (vectorizados del logo), favicons, og-image.png
-  js/
-    config.js         ← configuración
-    data/precios.js   ← tabla de precios
-    data/coches.js    ← medidas de coches
-    pricing.js        ← fórmula y cálculo (sin dependencias del navegador)
-    main.js · servicios.js · calculadora.js · reservas.js · mailer.js · galeria.js
-  portfolio/galeria.json
-tests/pricing.test.js
+public/                 ← la web (lo que se publica)
+  index.html · nosotros.html · privacidad.html
+  assets/
+    css/styles.css
+    img/        logo.svg, monograma.svg, wordmark.svg (vectorizados del logo), favicons, og-image.png
+    js/
+      config.js         ← configuración
+      data/precios.js   ← tabla de precios
+      data/coches.js    ← lista rápida de coches
+      pricing.js        ← fórmula y cálculo (sin dependencias del navegador)
+      main.js · servicios.js · calculadora.js · reservas.js · mailer.js · galeria.js
+    portfolio/galeria.json
+server/                 ← backend (Node + Express)
+  index.js     ← arranque y variables de entorno
+  app.js       ← rutas /api
+  servicio.js  ← caché, topes de gasto y llamadas a Apify
+  apify.js     ← cliente del actor de cars-data.com
+  medidas.js   ← lectura de medidas y elección de la versión
+  almacen.js   ← caché en Key Value (Redis) o en memoria
+tests/   pricing.test.js · servidor.test.js
+render.yaml · .env.example
 ```
+
+### API del backend
+
+| Ruta | Devuelve |
+| --- | --- |
+| `GET /api/salud` | `{ ok, medidas }`: si el backend está despierto y tiene token de Apify |
+| `GET /api/coches/buscar?q=seat leon` | Versiones del catálogo completo (una por generación y carrocería) |
+| `GET /api/coches/medidas/:id` | Medidas oficiales (mm) de una versión |
+| `GET /api/coches/medidas?marca=Seat&modelo=León&desde=2020` | Medidas oficiales de un modelo de la lista rápida |
