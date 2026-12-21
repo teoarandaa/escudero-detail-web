@@ -927,275 +927,12 @@ body::after {
   }
 }
 
-/* Tarifas: tallas + tabla */
-.tarifas {
-  margin-top: clamp(4.5rem, 8vw, 6.5rem);
-}
-
-.tarifas__cabecera {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
-  gap: 1.5rem 3rem;
-  margin-bottom: 2rem;
-}
-
-.tarifas__titulo {
-  font-size: clamp(2rem, 3.6vw, 2.75rem);
-  font-weight: 300;
-}
-
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0;
-  border: 1px solid var(--borde);
-}
-
-.tab {
-  padding: 0.85rem 1.3rem;
-  border: 0;
-  background: none;
-  color: var(--gris-5);
-  font-size: 0.7rem;
-  font-weight: 500;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: color 0.3s, background-color 0.3s;
-}
-
-.tab + .tab {
-  border-left: 1px solid var(--borde);
-}
-
-.tab:hover {
-  color: var(--blanco);
-}
-
-.tab[aria-selected='true'] {
-  background: var(--oro);
-  color: var(--negro);
-}
-
-.tabla-wrap {
-  overflow-x: auto;
-  border: 1px solid var(--borde);
-  -webkit-overflow-scrolling: touch;
-}
-
-.tabla-precios {
-  width: 100%;
-  min-width: 640px;
-  border-collapse: collapse;
-  font-size: 0.95rem;
-}
-
-.tabla-precios th,
-.tabla-precios td {
-  padding: 1.15rem 1.4rem;
-  border-bottom: 1px solid var(--borde);
-  text-align: left;
-}
-
-.tabla-precios thead th {
-  background: var(--negro-3);
-  vertical-align: bottom;
-  font-weight: 400;
-}
-
-.tabla-precios thead th:first-child {
-  color: var(--gris-5);
-  font-size: 0.68rem;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-}
-
-.tabla-precios .th-talla {
-  display: block;
-  color: var(--oro);
-  font-family: var(--serif);
-  font-size: 1.6rem;
-  line-height: 1;
-}
-
-.tabla-precios .th-nombre {
-  display: block;
-  margin-top: 0.35rem;
-  color: var(--gris-5);
-  font-size: 0.7rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.tabla-precios tbody th {
-  color: var(--blanco);
-  font-weight: 400;
-}
-
-.tabla-precios tbody th small {
-  display: block;
-  max-width: 22rem;
-  color: var(--gris-4);
-  font-size: 0.8rem;
-  line-height: 1.45;
-}
-
-.tabla-precios td {
-  color: var(--blanco);
-  font-family: var(--serif);
-  font-size: 1.55rem;
-  white-space: nowrap;
-  transition: background-color 0.25s, color 0.25s;
-}
-
-.tabla-precios td span {
-  font-family: var(--sans);
-  font-size: 0.8rem;
-  color: var(--gris-5);
-  margin-left: 0.15rem;
-}
-
-.tabla-precios tbody tr:last-child > * {
-  border-bottom: 0;
-}
-
-.tabla-precios tbody tr:hover > * {
-  background: rgba(255, 255, 255, 0.02);
-}
-
-.tabla-precios td:hover {
-  color: var(--oro-claro);
-}
-
-@media (max-width: 640px) {
-  .tarifas .tabs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1px;
-    width: 100%;
-    background: var(--borde);
-  }
-
-  .tarifas .tab {
-    border: 0;
-    background: var(--negro);
-  }
-
-  .tarifas .tab[aria-selected='true'] {
-    background: var(--oro);
-  }
-
-  .tabla-precios {
-    min-width: 0;
-    font-size: 0.85rem;
-  }
-
-  .tabla-precios th,
-  .tabla-precios td {
-    padding: 0.85rem 0.5rem;
-  }
-
-  .tabla-precios th:first-child {
-    padding-left: 0.85rem;
-  }
-
-  .tabla-precios tbody th small,
-  .tabla-precios .th-nombre {
-    display: none;
-  }
-
-  .tabla-precios thead th:first-child {
-    font-size: 0;
-  }
-
-  .tabla-precios .th-talla {
-    font-size: 1.3rem;
-  }
-
-  .tabla-precios td {
-    font-size: 1.2rem;
-  }
-
-  .tabla-precios td span {
-    display: none;
-  }
-}
-
-.tarifas__nota {
-  display: flex;
-  gap: 0.75rem;
+/* Nota bajo las tarjetas de servicios */
+.servicios__nota {
   margin-top: 1.25rem;
   color: var(--gris-5);
-  font-size: 0.9rem;
-}
-
-.tarifas__nota::before {
-  content: '*';
-  color: var(--oro);
-}
-
-/* Tallas */
-.tallas {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 1rem;
-  margin-top: 3.5rem;
-}
-
-.talla {
-  padding: 1.6rem 1.5rem;
-  border: 1px solid var(--borde);
-  background: var(--negro);
-}
-
-.talla__cab {
-  display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
-}
-
-.talla__id {
-  color: var(--oro);
-  font-family: var(--serif);
-  font-size: 2.2rem;
-  line-height: 1;
-}
-
-.talla__nombre {
-  color: var(--blanco);
-  font-size: 0.75rem;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-}
-
-.talla p {
-  margin: 0 0 0.75rem;
-  color: var(--gris-5);
-  font-size: 0.9rem;
-  line-height: 1.55;
-}
-
-.talla__ej {
-  color: var(--gris-6);
-  font-size: 0.8rem;
-  font-style: italic;
-  font-family: var(--serif);
-  font-size: 1.05rem;
-}
-
-@media (max-width: 960px) {
-  .tallas {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 520px) {
-  .tallas {
-    grid-template-columns: 1fr;
-  }
+  font-size: 0.88rem;
+  text-align: center;
 }
 
 /* ---------- Calculadora ---------- */
@@ -1208,7 +945,7 @@ body::after {
 
 @media (max-width: 1000px) {
   .calc {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1248,32 +985,6 @@ body::after {
   margin: -0.75rem 0 1.5rem;
   color: var(--gris-5);
   font-size: 0.95rem;
-}
-
-/* Sub-pestañas del paso 1 */
-.modo-tabs {
-  display: inline-flex;
-  margin-bottom: 1.5rem;
-  border: 1px solid var(--borde);
-}
-
-.modo-tabs .tab {
-  padding: 0.7rem 1.1rem;
-  font-size: 0.66rem;
-}
-
-@media (max-width: 520px) {
-  .modo-tabs {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    width: 100%;
-  }
-
-  .modo-tabs .tab {
-    padding: 0.75rem 0.35rem;
-    letter-spacing: 0.1em;
-    text-align: center;
-  }
 }
 
 /* Combobox de búsqueda de coche */
@@ -1517,17 +1228,19 @@ body::after {
   font-size: 0.88rem;
 }
 
-/* Medidas manuales */
-.medidas {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 1rem;
+/* Enlace dentro de una frase (sin mayúsculas) */
+.enlace.enlace--texto {
+  display: inline;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+  padding-bottom: 0;
 }
 
-@media (max-width: 560px) {
-  .medidas {
-    grid-template-columns: 1fr;
-  }
+/* «No encuentro mi coche»: el cliente escribe el modelo */
+.coche-manual .nota-pequena {
+  line-height: 1.55;
 }
 
 /* Tarjetas de opción (radio / checkbox) */
@@ -1544,21 +1257,15 @@ body::after {
   grid-template-columns: repeat(3, 1fr);
 }
 
-.opciones--4 {
-  grid-template-columns: repeat(4, 1fr);
-}
-
 @media (max-width: 760px) {
-  .opciones--3,
-  .opciones--4 {
+  .opciones--3 {
     grid-template-columns: repeat(2, 1fr);
   }
 }
 
 @media (max-width: 480px) {
   .opciones--2,
-  .opciones--3,
-  .opciones--4 {
+  .opciones--3 {
     grid-template-columns: 1fr;
   }
 }
@@ -1679,13 +1386,6 @@ body::after {
   letter-spacing: 0.08em;
 }
 
-.opcion__talla {
-  color: var(--oro);
-  font-family: var(--serif);
-  font-size: 2rem;
-  line-height: 1;
-}
-
 .aviso {
   display: flex;
   gap: 0.85rem;
@@ -1756,6 +1456,11 @@ body::after {
   font-size: 0.5em;
 }
 
+/* Con la talla por confirmar se muestra un rango: algo más pequeño para que quepa */
+.resumen__precio--rango {
+  font-size: clamp(3rem, 5vw, 3.6rem);
+}
+
 .resumen__precio--vacio {
   color: var(--gris-4);
 }
@@ -1787,6 +1492,9 @@ body::after {
 
 .resumen__lineas li.is-meta span:last-child {
   color: var(--gris-6);
+  /* El nombre del coche puede ser largo: que baje de línea en vez de desbordar */
+  white-space: normal;
+  text-align: right;
 }
 
 .resumen__lineas li.is-pend span:last-child {

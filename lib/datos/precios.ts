@@ -26,6 +26,8 @@ export interface Nivel {
   nombre: string;
   descripcion: string;
   requiereFotos?: boolean;
+  /** Solo se ofrece en persona: no aparece en la calculadora. */
+  soloEnPersona?: boolean;
 }
 
 export interface Servicio {
@@ -82,6 +84,9 @@ export const NIVELES: Nivel[] = [
     id: 'mantenimiento',
     nombre: 'Mantenimiento mensual',
     descripcion: 'Coche limpio con polvo ligero, que se limpia con regularidad.',
+    // Por ahora se ofrece en persona. Pendiente de decidir cómo ofrecerlo en la web:
+    // al quitar esta línea vuelve a aparecer en la calculadora con sus precios.
+    soloEnPersona: true,
   },
   {
     id: 'normal',
@@ -100,6 +105,12 @@ export const NIVELES: Nivel[] = [
     requiereFotos: true, // "Muy sucio" se presupuesta con fotos antes de ir
   },
 ];
+
+/** Niveles que el cliente puede elegir en la calculadora. */
+export const NIVELES_WEB: Nivel[] = NIVELES.filter((n) => !n.soloEnPersona);
+
+/** Nivel del que salen los precios «desde» de las tarjetas de servicios. */
+export const NIVEL_DESDE: NivelId = 'normal';
 
 /** Precios por zona: PRECIOS[zona][nivel] = [S, M, L, XL] */
 export const PRECIOS: Record<Zona, Record<NivelId, Fila>> = {

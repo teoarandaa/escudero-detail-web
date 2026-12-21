@@ -1,9 +1,8 @@
 'use client';
 
-import { useRef, useState } from 'react';
 import Flecha from '@/components/Flecha';
-import { EXTRAS, NIVELES, SERVICIOS, TALLAS, type Servicio } from '@/lib/datos/precios';
-import { formatoEuros, precioDesde, precioExtra, precioZona } from '@/lib/pricing';
+import { EXTRAS, NIVEL_DESDE, SERVICIOS } from '@/lib/datos/precios';
+import { formatoEuros, getNivel, precioDesde, precioExtra } from '@/lib/pricing';
 import { usePresupuesto } from './Presupuesto';
 
 const ICONOS: Record<string, React.ReactNode> = {
@@ -70,112 +69,6 @@ function Tarjetas() {
   );
 }
 
-function TablaPrecios({ servicio }: { servicio: Servicio }) {
-  return (
-    <table className="tabla-precios" id={`tabla-${servicio.id}`} role="tabpanel" aria-labelledby={`tab-${servicio.id}`}>
-      <caption className="sr-only">Precios de {servicio.nombre} según estado y tamaño del coche</caption>
-      <thead>
-        <tr>
-          <th scope="col">Estado del coche</th>
-          {TALLAS.map((t) => (
-            <th scope="col" key={t.id}>
-              <span className="th-talla">{t.id}</span>
-              <span className="th-nombre">{t.nombre}</span>
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {NIVELES.map((n) => (
-          <tr key={n.id}>
-            <th scope="row">
-              {n.nombre}
-              {n.requiereFotos ? ' *' : ''}
-              <small>{n.descripcion}</small>
-            </th>
-            {TALLAS.map((t) => (
-              <td key={t.id}>
-                {servicio.zonas.reduce((s, z) => s + precioZona(z, n.id, t.id), 0)}
-                <span>€</span>
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function Tarifas() {
-  const [activo, setActivo] = useState(0);
-  const pestanas = useRef<(HTMLButtonElement | null)[]>([]);
-
-  // Navegación con flechas entre pestañas
-  const alPulsarTecla = (e: React.KeyboardEvent) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    const n = SERVICIOS.length;
-    let j = activo;
-    if (e.key === 'ArrowRight') j = (activo + 1) % n;
-    if (e.key === 'ArrowLeft') j = (activo - 1 + n) % n;
-    if (e.key === 'Home') j = 0;
-    if (e.key === 'End') j = n - 1;
-    e.preventDefault();
-    setActivo(j);
-    pestanas.current[j]?.focus();
-  };
-
-  return (
-    <div className="tarifas" id="tarifas">
-      <div className="tarifas__cabecera revelar">
-        <div>
-          <span className="eyebrow">Tarifas</span>
-          <h3 className="tarifas__titulo">Tabla de precios completa</h3>
-        </div>
-        <div className="tabs" role="tablist" aria-label="Servicio" onKeyDown={alPulsarTecla}>
-          {SERVICIOS.map((s, i) => (
-            <button
-              key={s.id}
-              ref={(el) => {
-                pestanas.current[i] = el;
-              }}
-              className="tab"
-              type="button"
-              role="tab"
-              id={`tab-${s.id}`}
-              aria-controls={`tabla-${s.id}`}
-              aria-selected={i === activo}
-              tabIndex={i === activo ? 0 : -1}
-              onClick={() => setActivo(i)}
-            >
-              {s.nombre}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="tabla-wrap revelar" aria-live="polite">
-        <TablaPrecios servicio={SERVICIOS[activo]} />
-      </div>
-      <p className="tarifas__nota">
-        Precios en euros. El nivel «Muy sucio» se presupuesta con fotos antes de ir. El precio final se confirma al ver
-        el coche.
-      </p>
-
-      <div className="tallas">
-        {TALLAS.map((t, i) => (
-          <div key={t.id} className="talla revelar" style={{ '--delay': `${i * 0.08}s` } as React.CSSProperties}>
-            <div className="talla__cab">
-              <span className="talla__id">{t.id}</span>
-              <span className="talla__nombre">{t.nombre}</span>
-            </div>
-            <p>{t.tipos}</p>
-            <span className="talla__ej">Ej.: {t.ejemplo}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export default function Servicios() {
   return (
     <section className="seccion" id="servicios" aria-labelledby="servicios-titulo">
@@ -186,12 +79,15 @@ export default function Servicios() {
             Servicios y <em>precios</em>
           </h2>
           <p className="lead">
-            Cada coche es distinto. Por eso el precio depende del tamaño del vehículo y de su estado. Estos son nuestros
-            servicios y la tarifa completa.
+            Cada coche es distinto. Por eso el precio depende del tamaño del vehículo y de su estado. Calcula el precio
+            del tuyo en la calculadora.
           </p>
         </header>
 
         <Tarjetas />
+        <p className="servicios__nota revelar">
+          Precios «desde» para un coche urbano con suciedad de {getNivel(NIVEL_DESDE)?.nombre.toLowerCase()}.
+        </p>
 
         <div className="extras-banda revelar">
           <span className="extras-banda__titulo">Extras</span>
@@ -204,8 +100,6 @@ export default function Servicios() {
             ))}
           </ul>
         </div>
-
-        <Tarifas />
       </div>
     </section>
   );

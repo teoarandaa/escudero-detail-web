@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { buscarCoches } from '@/lib/catalogo';
 import { COCHES } from '@/lib/datos/coches';
-import { NIVELES, PRECIOS, TALLAS, type Extra, type Zona } from '@/lib/datos/precios';
+import { NIVELES, NIVELES_WEB, PRECIOS, TALLAS, type Extra, type Zona } from '@/lib/datos/precios';
 import {
   calcularPresupuesto,
   clasificarMedidasMm,
   indiceTamano,
+  formatoRango,
   precioDesde,
   precioExtra,
   precioZona,
+  presupuestoSinTalla,
   tallaPorIndice,
 } from '@/lib/pricing';
 
@@ -76,11 +78,51 @@ test('extras con precio fijo o por talla', () => {
   assert.equal(precioExtra(extra([10, 15, 20, 25]), 'L'), 20);
 });
 
-test('precio "desde" de cada servicio', () => {
-  assert.equal(precioDesde(['interior', 'exterior', 'tapiceria']), 130);
-  assert.equal(precioDesde(['interior']), 40);
+test('precio "desde" de cada servicio: talla S con uso normal', () => {
+  assert.equal(precioDesde(['interior', 'exterior', 'tapiceria']), 155);
+  assert.equal(precioDesde(['interior']), 65);
   assert.equal(precioDesde(['exterior']), 60);
   assert.equal(precioDesde(['tapiceria']), 30);
+});
+
+test('«Mantenimiento mensual» no sale en la calculadora, pero conserva sus precios', () => {
+  assert.deepEqual(
+    NIVELES_WEB.map((n) => n.id),
+    ['normal', 'intenso', 'muy-sucio'],
+  );
+  assert.equal(precioZona('interior', 'mantenimiento', 'S'), 40);
+});
+
+test('los precios nunca bajan al subir de talla (el rango va de S a XL)', () => {
+  for (const zona of Object.keys(PRECIOS) as Zona[]) {
+    for (const nivel of NIVELES) {
+      const fila = PRECIOS[zona][nivel.id];
+      fila.slice(1).forEach((v, i) => assert.ok(v >= fila[i], `${zona}/${nivel.id}`));
+    }
+  }
+});
+
+test('presupuesto con la talla por confirmar: de la talla S a la XL', () => {
+  const p = presupuestoSinTalla({ nivelId: 'normal', zonas: ['interior', 'exterior', 'tapiceria'], extras: ['pelo-mascota'] });
+  assert.equal(p.total, 155);
+  assert.equal(p.totalHasta, 255);
+  assert.deepEqual(
+    p.lineas.map((l) => [l.concepto, l.precio, l.hasta]),
+    [
+      ['Interior', 65, 120],
+      ['Exterior', 60, 90],
+      ['Tapicería', 30, 45],
+    ],
+  );
+  assert.deepEqual(p.extrasPendientes, ['Eliminación de pelo de mascota']);
+  assert.equal(presupuestoSinTalla({ nivelId: 'muy-sucio', zonas: ['interior'] }).requiereFotos, true);
+});
+
+test('formato de rangos de precio', () => {
+  assert.equal(formatoRango(155, 255), '155–255 €');
+  assert.equal(formatoRango(60, 60), '60 €');
+  assert.equal(formatoRango(60), '60 €');
+  assert.equal(formatoRango(1200, 1500), '1200–1500 €');
 });
 
 test('tabla de precios completa (4 niveles × 4 tallas, números positivos)', () => {

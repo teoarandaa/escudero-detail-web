@@ -4,7 +4,7 @@ Web de **Escudero Detail** hecha con **Next.js** (React y TypeScript). Un solo p
 
 | Página | Secciones |
 | --- | --- |
-| `/` (principal) | Portada → **Servicios** (tarjetas y tabla de precios) → **Calculadora** → **Reservas** |
+| `/` (principal) | Portada → **Servicios** (tarjetas con el precio «desde») → **Calculadora** → **Reservas** |
 | `/nosotros` | **Quiénes somos** → **Portafolio** (galería desde Google Drive) |
 | `/privacidad` | Aviso legal y privacidad (plantilla, faltan datos del titular) |
 
@@ -79,7 +79,10 @@ Los secretos (token de Apify, clave de Resend, clave de Google Drive) **no** van
 
 ### Precios
 
-`lib/datos/precios.ts` es una copia de la **Tabla de precios Escudero Detail** (interior, exterior y tapicería por talla y nivel). La limpieza integral es la suma de las tres zonas, igual que la tabla *Total*. Las tarjetas de servicios, la tabla de tarifas y la calculadora salen de este archivo: si cambias un número, cambia en toda la web.
+`lib/datos/precios.ts` es una copia de la **Tabla de precios Escudero Detail** (interior, exterior y tapicería por talla y nivel). La limpieza integral es la suma de las tres zonas, igual que la tabla *Total*. Las tarjetas de servicios y la calculadora salen de este archivo: si cambias un número, cambia en toda la web. La tabla completa no se muestra en la web; el cliente ve su precio en la calculadora.
+
+- **Precio «desde»** de las tarjetas: el de la talla S con suciedad de **uso normal** (`NIVEL_DESDE`).
+- **Mantenimiento mensual**: por ahora se ofrece en persona, así que no sale en la calculadora (`soloEnPersona: true`). Sus precios siguen en el archivo: al quitar esa línea vuelve a aparecer.
 
 ### Extras (pendiente)
 
@@ -94,12 +97,10 @@ precio: [15, 20, 25, 30],   // o un precio por talla [S, M, L, XL]
 
 ## Calculadora
 
-1. **Tu coche**, de tres formas:
-   - **Buscar modelo**: buscador instantáneo con ~460 modelos (43 marcas) habituales en España. Si el coche no está, ofrece **buscarlo en la base completa** de cars-data.com (más de 100.000 versiones).
-   - **Elegir tamaño**: S, M, L o XL con ejemplos.
-   - **Medidas**: el cliente escribe largo, ancho y alto de la ficha técnica.
+1. **Tu coche**: buscador instantáneo con ~460 modelos (43 marcas) habituales en España. Si el coche no está, ofrece **buscarlo en la base completa** de cars-data.com (más de 100.000 versiones).
+   - **¿No encuentras tu coche?** El cliente escribe marca, modelo y año, y vosotros calculáis la talla a mano. Mientras, la calculadora muestra el precio de la talla S a la XL (por ejemplo, integral con uso normal: 155–255 €). En el correo llega «Talla: Por confirmar» y el aviso de calcularla con las medidas del modelo.
 2. **Servicio**: interior, exterior y/o tapicería (las tres = integral).
-3. **Estado**: los cuatro niveles de suciedad. «Muy sucio» avisa de que se presupuesta con fotos.
+3. **Estado**: uso normal, uso intenso / sucio y muy sucio. «Muy sucio» avisa de que se presupuesta con fotos. El mantenimiento mensual no sale aquí (ver «Precios»).
 4. **Extras**.
 
 La talla se calcula con la fórmula del documento: **I = L × A × (1 + 0,25 × (H − 1,45))**, con S < 7,4 ≤ M < 8,72 ≤ L < 9,7 ≤ XL.
@@ -216,6 +217,7 @@ Mientras no haya fotos, el portafolio muestra huecos con el logo y el texto «Mu
 - [ ] Cuenta de Resend con `escuderodetail@gmail.com` y `RESEND_API_KEY` en Render (ver «Reservas por correo»).
 - [ ] Teléfono, Instagram y zona de servicio en `lib/config.ts`, si se quieren mostrar.
 - [ ] Correo con dominio propio, cuando exista.
+- [ ] Decidir cómo ofrecer el **mantenimiento mensual** en la web (ahora solo en persona).
 - [ ] Con el dominio definitivo: variable `URL_WEB` en Render, y verificar el dominio en Resend con `RESERVAS_DE` (confirmación al cliente).
 
 ## Pruebas
@@ -229,7 +231,7 @@ npm run typecheck
 ```
 
 `npm test` (Vitest) comprueba:
-- **Precios**: la fórmula de tallas con los ejemplos del documento (Fiat 500 → S, Golf → M, Serie 3 → M, Passat → L, X5 → XL), que interior + exterior + tapicería = tabla *Total*, los extras y el buscador de la lista de coches.
+- **Precios**: la fórmula de tallas con los ejemplos del documento (Fiat 500 → S, Golf → M, Serie 3 → M, Passat → L, X5 → XL), que interior + exterior + tapicería = tabla *Total*, los precios «desde» (uso normal), que el mantenimiento mensual no sale en la calculadora, el rango de precios con la talla por confirmar, los extras y el buscador de la lista de coches.
 - **API de medidas**, con Apify simulado:
   - la lectura de medidas en distintos formatos, descartando el ancho con retrovisores;
   - la elección de la versión por marca, modelo, carrocería y años;

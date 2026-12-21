@@ -15,6 +15,7 @@ export interface PresupuestoCalculado {
   medidas: string;
   indice: string;
   origenTalla: string;
+  /** «S · Urbano»… o «Por confirmar» si el cliente escribió el modelo a mano. */
   talla: string;
   servicio: string;
   zonas: Zona[];
@@ -23,6 +24,8 @@ export interface PresupuestoCalculado {
   extrasPendientes: string[];
   lineas: LineaPresupuesto[];
   total: number;
+  /** Con la talla por confirmar: total de la talla más grande (`total` es el de la más pequeña). */
+  totalHasta?: number;
   totalTexto: string;
   requiereFotos: boolean;
 }

@@ -3,33 +3,34 @@
 import { useEffect, useRef, useState } from 'react';
 import Flecha from '@/components/Flecha';
 import { buscarCoches, conMedidas, normalizar, type CocheCalc } from '@/lib/catalogo';
-import { EXTRAS, NIVELES, TALLAS, type NivelId, type TallaId, type Zona } from '@/lib/datos/precios';
+import { EXTRAS, NIVELES_WEB, TALLAS, type NivelId, type TallaId, type Zona } from '@/lib/datos/precios';
 import {
   NOMBRE_ZONA,
   calcularPresupuesto,
   formatoDecimal,
   formatoEuros,
+  formatoRango,
   getNivel,
-  getTalla,
-  indiceTamano,
   precioExtra,
   precioZona,
-  tallaPorIndice,
+  presupuestoSinTalla,
 } from '@/lib/pricing';
 import { usePresupuesto, type PresupuestoCalculado } from './Presupuesto';
 
 /**
  * Calculadora de precio orientativo.
- * Coche (modelo / tamaño / medidas) → servicio → estado → extras → precio.
+ * Coche → servicio → estado → extras → precio.
  *
  * Las medidas salen primero de la lista rápida (aproximadas, instantáneas).
  * Si la API de medidas está activa, se comprueban con las medidas oficiales
  * de cars-data.com y se puede buscar cualquier coche de su catálogo completo.
+ *
+ * Si el cliente no encuentra su coche, escribe el modelo y nosotros
+ * calculamos la talla a mano: mientras, se muestra el precio de la talla más
+ * pequeña a la más grande.
  */
 
-type Modo = 'modelo' | 'talla' | 'medidas';
 type Fuente = 'comprobando' | 'oficial' | 'aprox' | null;
-type Dimension = 'largo' | 'ancho' | 'alto';
 
 interface Seleccion {
   coche: CocheCalc | null;
@@ -59,25 +60,12 @@ const ZONAS: { id: Zona; desc: string }[] = [
   { id: 'tapiceria', desc: 'Asientos, moquetas y alfombrillas' },
 ];
 
-const MODOS: [Modo, string][] = [
-  ['modelo', 'Buscar modelo'],
-  ['talla', 'Elegir tamaño'],
-  ['medidas', 'Medidas'],
-];
-
-const RANGOS: Record<Dimension, [number, number]> = { largo: [2, 7.5], ancho: [1.2, 2.6], alto: [1, 3.3] };
-const PISTAS: Record<Dimension, string> = { largo: '4,28', ancho: '1,79', alto: '1,46' };
+/** Mínimo de letras del modelo escrito a mano para darlo por bueno. */
+const MIN_MODELO = 3;
+const TALLA_MENOR = TALLAS[0].id;
+const TALLA_MAYOR = TALLAS[TALLAS.length - 1].id;
 
 const m = (mm: number) => formatoDecimal(mm / 1000);
-
-/** Medida escrita por el cliente → metros (admite milímetros), o null. */
-function leerMedida(valor: string, dim: Dimension) {
-  const v = parseFloat(valor.replace(',', '.').trim());
-  if (!Number.isFinite(v)) return null;
-  const metros = v > 100 ? v / 1000 : v;
-  const [min, max] = RANGOS[dim];
-  return metros >= min && metros <= max ? metros : null;
-}
 
 function nombreServicio(zonas: Zona[]) {
   if (zonas.length === 3) return 'Limpieza integral';
@@ -177,17 +165,19 @@ function Opcion({
 /* Buscador de modelos (combobox accesible)                            */
 /* ------------------------------------------------------------------ */
 
-type OpcionLista = { tipo: 'local'; c: CocheCalc } | { tipo: 'ampliar' } | { tipo: 'remoto'; r: ResultadoRemoto };
+type OpcionLista =
+  | { tipo: 'local'; c: CocheCalc }
+  | { tipo: 'ampliar' }
+  | { tipo: 'remoto'; r: ResultadoRemoto }
+  /** «No lo encuentro»: el cliente nos envía el modelo. */
+  | { tipo: 'manual' };
 
-const NO_DISPONIBLE = (
-  <>
-    La búsqueda ampliada no está disponible ahora mismo. <b>Elige el tamaño</b> o escribe las medidas.
-  </>
-);
+const MANUAL: OpcionLista = { tipo: 'manual' };
 
 function idOpcion(o: OpcionLista, i: number) {
   if (o.tipo === 'local') return `coche-op-${o.c.id}`;
   if (o.tipo === 'ampliar') return 'coche-op-ampliar';
+  if (o.tipo === 'manual') return 'coche-op-manual';
   return `coche-op-r${i}`;
 }
 
@@ -195,10 +185,13 @@ function Buscador({
   api,
   seleccion,
   setSeleccion,
+  alNoEncontrar,
 }: {
   api: Api;
   seleccion: Seleccion;
   setSeleccion: (s: Seleccion) => void;
+  /** Pasa al modo «envíanos tu modelo», con lo que el cliente haya escrito. */
+  alNoEncontrar: (modelo: string) => void;
 }) {
   const [texto, setTexto] = useState('');
   const [abierta, setAbierta] = useState(false);
@@ -220,18 +213,13 @@ function Buscador({
 
   const buscarLocal = (q: string) => {
     const ops: OpcionLista[] = buscarCoches(q).map((c) => ({ tipo: 'local', c }));
+    const hayLocales = ops.length > 0;
     const ampliar = puedeAmpliar(q);
     setCabecera(null);
-    setAviso(
-      ops.length ? null : ampliar ? (
-        'No está en nuestra lista rápida.'
-      ) : (
-        <>
-          No lo encontramos. Prueba con otro nombre o <b>elige el tamaño</b>.
-        </>
-      ),
-    );
+    setAviso(hayLocales ? null : ampliar ? 'No está en nuestra lista rápida.' : 'No lo encontramos en nuestra lista.');
     if (ampliar) ops.push({ tipo: 'ampliar' });
+    // Sin resultados, ofrece enviarnos el modelo (con resultados, queda el enlace de debajo)
+    if (!hayLocales) ops.push(MANUAL);
     setOpciones(ops);
     setActivo(-1);
     return ops;
@@ -247,15 +235,17 @@ function Buscador({
     setAbierta(true);
     const ok = await api.lista.current;
     if (mio !== turno.current) return;
+    const noDisponible = 'La búsqueda ampliada no está disponible ahora mismo.';
     if (!ok) {
-      setAviso(NO_DISPONIBLE);
+      setAviso(noDisponible);
+      setOpciones([MANUAL]);
     } else {
       try {
         const { resultados = [] } = await pedirApi<{ resultados?: ResultadoRemoto[] }>(
           `/api/coches/buscar?q=${encodeURIComponent(q)}`,
         );
         if (mio !== turno.current) return;
-        setOpciones(resultados.map((r) => ({ tipo: 'remoto', r })));
+        setOpciones([...resultados.map((r): OpcionLista => ({ tipo: 'remoto', r })), MANUAL]);
         setCabecera(
           resultados.length ? (
             <>
@@ -263,24 +253,15 @@ function Buscador({
             </>
           ) : null,
         );
-        setAviso(
-          resultados.length ? null : (
-            <>
-              Tampoco aparece en la base completa. <b>Elige el tamaño</b> o escribe las medidas.
-            </>
-          ),
-        );
+        setAviso(resultados.length ? null : 'Tampoco aparece en la base completa.');
       } catch (e) {
         if (mio !== turno.current) return;
         setAviso(
-          (e as ErrorApi).codigo === 'limite' ? (
-            <>
-              Has hecho muchas búsquedas seguidas. Prueba dentro de un rato o <b>elige el tamaño</b>.
-            </>
-          ) : (
-            NO_DISPONIBLE
-          ),
+          (e as ErrorApi).codigo === 'limite'
+            ? 'Has hecho muchas búsquedas seguidas. Prueba dentro de un rato.'
+            : noDisponible,
         );
+        setOpciones([MANUAL]);
       }
     }
     if (document.activeElement === input.current) setAbierta(true);
@@ -329,6 +310,7 @@ function Buscador({
     } catch (e) {
       if (mio !== turno.current) return;
       const sinMedidas = (e as ErrorApi).codigo === 'sin-medidas';
+      const modelo = r.anios ? `${r.nombre} (${r.anios})` : r.nombre;
       setSeleccion({
         coche: null,
         fuente: null,
@@ -337,7 +319,10 @@ function Buscador({
             {sinMedidas
               ? 'No tenemos las medidas de esta versión. '
               : 'No hemos podido cargar las medidas ahora mismo. '}
-            <b>Elige el tamaño</b> o escribe las medidas.
+            <button className="enlace enlace--texto" type="button" onClick={() => alNoEncontrar(modelo)}>
+              Envíanos el modelo
+            </button>{' '}
+            y calculamos nosotros la talla.
           </>
         ),
       });
@@ -348,7 +333,11 @@ function Buscador({
     if (!o) return;
     if (o.tipo === 'local') elegirLocal(o.c);
     else if (o.tipo === 'ampliar') buscarRemoto();
-    else elegirRemoto(o.r);
+    else if (o.tipo === 'remoto') elegirRemoto(o.r);
+    else {
+      setAbierta(false);
+      alNoEncontrar(texto.trim());
+    }
   };
 
   const alEscribir = (valor: string) => {
@@ -449,7 +438,7 @@ function Buscador({
             <li
               key={idOpcion(o, i)}
               id={idOpcion(o, i)}
-              className={`buscador__opcion${o.tipo === 'ampliar' ? ' buscador__ampliar' : ''}`}
+              className={`buscador__opcion${o.tipo === 'ampliar' || o.tipo === 'manual' ? ' buscador__ampliar' : ''}`}
               role="option"
               aria-selected={i === activo}
               onClick={() => elegir(o)}
@@ -476,6 +465,12 @@ function Buscador({
                     <b>{o.r.nombre}</b>
                   </span>
                   <small>{[o.r.anios, o.r.carroceria].filter(Boolean).join(' · ')}</small>
+                </>
+              )}
+              {o.tipo === 'manual' && (
+                <>
+                  <span>No lo encuentro: enviar «{texto.trim()}»</span>
+                  <small>Calculamos nosotros la talla</small>
                 </>
               )}
             </li>
@@ -514,6 +509,13 @@ function Buscador({
           mensaje && <div className="coche-ficha__mensaje">{mensaje}</div>
         )}
       </div>
+
+      <p className="nota-pequena">
+        ¿No encuentras tu coche?{' '}
+        <button className="enlace" type="button" onClick={() => alNoEncontrar(coche ? '' : texto.trim())}>
+          Envíanos el modelo
+        </button>
+      </p>
     </>
   );
 }
@@ -526,15 +528,15 @@ export default function Calculadora() {
   const { zonasPedidas, adjuntar } = usePresupuesto();
   const api = useApiMedidas();
 
-  const [modo, setModo] = useState<Modo>('modelo');
   const [seleccion, setSeleccion] = useState<Seleccion>({ coche: null, fuente: null, mensaje: null });
-  const [tallaElegida, setTallaElegida] = useState<TallaId | null>(null);
-  const [medidasTexto, setMedidasTexto] = useState<Record<Dimension, string>>({ largo: '', ancho: '', alto: '' });
+  /** El cliente no encuentra su coche y nos escribe el modelo. */
+  const [manual, setManual] = useState(false);
+  const [modeloManual, setModeloManual] = useState('');
   const [nivelId, setNivelId] = useState<NivelId | null>(null);
   const [zonasMarcadas, setZonasMarcadas] = useState<Set<Zona>>(() => new Set(ZONAS.map((z) => z.id)));
   const [extrasMarcados, setExtrasMarcados] = useState<Set<string>>(() => new Set());
 
-  const pestanas = useRef<Partial<Record<Modo, HTMLButtonElement | null>>>({});
+  const campoManual = useRef<HTMLInputElement>(null);
   const seccion = useRef<HTMLElement>(null);
   const resumen = useRef<HTMLElement>(null);
   const [enSeccion, setEnSeccion] = useState(false);
@@ -558,58 +560,41 @@ export default function Calculadora() {
     };
   }, []);
 
-  const cambiarModo = (nuevo: Modo, foco = false) => {
-    setModo(nuevo);
-    if (foco) pestanas.current[nuevo]?.focus();
+  /** Pasa a «envíanos tu modelo», con lo que el cliente haya escrito en el buscador. */
+  const pedirModelo = (modelo: string) => {
+    setManual(true);
+    if (modelo) setModeloManual(modelo);
+    setTimeout(() => campoManual.current?.focus(), 0);
   };
 
-  /* ---------- Medidas manuales ---------- */
-  const valores = {
-    largo: leerMedida(medidasTexto.largo, 'largo'),
-    ancho: leerMedida(medidasTexto.ancho, 'ancho'),
-    alto: leerMedida(medidasTexto.alto, 'alto'),
-  };
-  const medidas =
-    valores.largo != null && valores.ancho != null && valores.alto != null
-      ? (() => {
-          const indice = indiceTamano(valores.largo, valores.ancho, valores.alto);
-          return { largo: valores.largo, ancho: valores.ancho, alto: valores.alto, indice, talla: tallaPorIndice(indice) };
-        })()
-      : null;
-
-  /* ---------- Talla y descripción del coche según el modo ---------- */
-  const talla =
-    modo === 'modelo'
-      ? (seleccion.coche?.talla ?? null)
-      : modo === 'talla'
-        ? ((tallaElegida && getTalla(tallaElegida)) ?? null)
-        : (medidas?.talla ?? null);
+  /* ---------- Talla y descripción del coche ---------- */
+  const modeloEscrito = modeloManual.trim().replace(/\s+/g, ' ');
+  const talla = manual ? null : (seleccion.coche?.talla ?? null);
+  /** Con el modelo escrito a mano la talla está por confirmar. */
+  const cocheListo = manual ? modeloEscrito.length >= MIN_MODELO : Boolean(talla);
+  /** Tallas posibles del coche: la suya o, si está por confirmar, de la más pequeña a la más grande. */
+  const tallasPosibles: TallaId[] = !cocheListo ? [] : talla ? [talla.id] : [TALLA_MENOR, TALLA_MAYOR];
 
   const descripcionCoche = () => {
-    if (modo === 'modelo' && seleccion.coche) {
-      const c = seleccion.coche;
-      let origen = 'Modelo elegido en la calculadora';
-      if (c.oficial) origen += ` · medidas oficiales de cars-data.com${c.oficial.version ? ` (${c.oficial.version})` : ''}`;
-      else if (api.estado !== 'no') origen += ' · medidas aproximadas';
+    if (manual) {
       return {
-        nombre: c.anos ? `${c.nombre} (${c.anos})` : c.nombre,
-        medidas: `${m(c.largo)} × ${m(c.ancho)} × ${m(c.alto)} m`,
-        indice: formatoDecimal(c.indice),
-        origen,
+        nombre: modeloEscrito,
+        medidas: '',
+        indice: '',
+        origen: 'El cliente no encontró su coche en la calculadora: calcular la talla con sus medidas',
       };
     }
-    if (modo === 'medidas' && medidas) {
-      return {
-        nombre: '',
-        medidas: `${formatoDecimal(medidas.largo)} × ${formatoDecimal(medidas.ancho)} × ${formatoDecimal(medidas.alto)} m`,
-        indice: formatoDecimal(medidas.indice),
-        origen: 'Medidas introducidas por el cliente',
-      };
-    }
-    if (modo === 'talla' && tallaElegida) {
-      return { nombre: '', medidas: '', indice: '', origen: 'Tamaño elegido por el cliente' };
-    }
-    return null;
+    const c = seleccion.coche;
+    if (!c) return null;
+    let origen = 'Modelo elegido en la calculadora';
+    if (c.oficial) origen += ` · medidas oficiales de cars-data.com${c.oficial.version ? ` (${c.oficial.version})` : ''}`;
+    else if (api.estado !== 'no') origen += ' · medidas aproximadas';
+    return {
+      nombre: c.anos ? `${c.nombre} (${c.anos})` : c.nombre,
+      medidas: `${m(c.largo)} × ${m(c.ancho)} × ${m(c.alto)} m`,
+      indice: formatoDecimal(c.indice),
+      origen,
+    };
   };
 
   /* ---------- Presupuesto ---------- */
@@ -618,20 +603,22 @@ export default function Calculadora() {
   const nivel = nivelId ? getNivel(nivelId) : undefined;
 
   const faltan: string[] = [];
-  if (!talla) faltan.push('elegir tu coche');
+  if (!cocheListo) faltan.push(manual ? 'escribir el modelo de tu coche' : 'elegir tu coche');
   if (!zonas.length) faltan.push('marcar al menos una zona');
   if (!nivelId) faltan.push('indicar el estado');
 
   let presupuesto: PresupuestoCalculado | null = null;
-  if (talla && nivelId && nivel && zonas.length) {
-    const p = calcularPresupuesto({ tallaId: talla.id, nivelId, zonas, extras });
+  if (cocheListo && nivelId && nivel && zonas.length) {
+    const p = talla
+      ? calcularPresupuesto({ tallaId: talla.id, nivelId, zonas, extras })
+      : presupuestoSinTalla({ nivelId, zonas, extras });
     const coche = descripcionCoche();
     presupuesto = {
       coche: coche?.nombre || '',
       medidas: coche?.medidas || '',
       indice: coche?.indice || '',
       origenTalla: coche?.origen || '',
-      talla: `${talla.id} · ${talla.nombre}`,
+      talla: talla ? `${talla.id} · ${talla.nombre}` : 'Por confirmar',
       servicio: nombreServicio(zonas),
       zonas,
       nivel: nivel.nombre,
@@ -639,10 +626,15 @@ export default function Calculadora() {
       extrasPendientes: p.extrasPendientes,
       lineas: p.lineas,
       total: p.total,
-      totalTexto: formatoEuros(p.total) + (p.extrasPendientes.length ? ' + extras a consultar' : ''),
+      totalHasta: p.totalHasta,
+      totalTexto:
+        formatoRango(p.total, p.totalHasta) +
+        (talla ? '' : ' según la talla, por confirmar') +
+        (p.extrasPendientes.length ? ' + extras a consultar' : ''),
       requiereFotos: p.requiereFotos,
     };
   }
+  const esRango = presupuesto?.totalHasta != null && presupuesto.totalHasta !== presupuesto.total;
 
   const reservar = () => {
     if (!presupuesto) return;
@@ -651,16 +643,18 @@ export default function Calculadora() {
   };
 
   const barraVisible = enSeccion && !resumenVisible && Boolean(presupuesto);
-  const desc = talla ? descripcionCoche() : null;
 
   /* ---------- Textos de precio en las tarjetas ---------- */
+  /** Precio en la talla del coche, o rango de la más pequeña a la más grande. */
+  const rango = (precio: (t: TallaId) => number) =>
+    formatoRango(precio(tallasPosibles[0]), precio(tallasPosibles[tallasPosibles.length - 1]));
   const precioDeZona = (z: Zona) => {
-    if (talla && nivelId) return formatoEuros(precioZona(z, nivelId, talla.id));
-    if (talla) return `desde ${formatoEuros(Math.min(...NIVELES.map((n) => precioZona(z, n.id, talla.id))))}`;
-    return '';
+    if (!tallasPosibles.length) return '';
+    if (nivelId) return rango((t) => precioZona(z, nivelId, t));
+    return `desde ${formatoEuros(Math.min(...NIVELES_WEB.map((n) => precioZona(z, n.id, tallasPosibles[0]))))}`;
   };
   const precioDeNivel = (n: NivelId) =>
-    talla && zonas.length ? formatoEuros(zonas.reduce((s, z) => s + precioZona(z, n, talla.id), 0)) : '';
+    tallasPosibles.length && zonas.length ? rango((t) => zonas.reduce((s, z) => s + precioZona(z, n, t), 0)) : '';
 
   const alternar = <T,>(conjunto: Set<T>, valor: T, marcado: boolean) => {
     const nuevo = new Set(conjunto);
@@ -693,115 +687,34 @@ export default function Calculadora() {
                 <h3 className="paso__titulo">Tu coche</h3>
               </div>
 
-              <div
-                className="tabs modo-tabs"
-                role="tablist"
-                aria-label="Cómo indicar el coche"
-                onKeyDown={(e) => {
-                  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-                  const i = MODOS.findIndex(([id]) => id === modo);
-                  const j = (i + (e.key === 'ArrowRight' ? 1 : -1) + MODOS.length) % MODOS.length;
-                  e.preventDefault();
-                  cambiarModo(MODOS[j][0], true);
-                }}
-              >
-                {MODOS.map(([id, texto]) => (
-                  <button
-                    key={id}
-                    ref={(el) => {
-                      pestanas.current[id] = el;
-                    }}
-                    className="tab"
-                    type="button"
-                    role="tab"
-                    id={`modo-tab-${id}`}
-                    aria-selected={modo === id}
-                    aria-controls={`modo-${id}`}
-                    tabIndex={modo === id ? 0 : -1}
-                    onClick={() => cambiarModo(id)}
-                  >
-                    {texto}
-                  </button>
-                ))}
+              <div hidden={manual}>
+                <Buscador api={api} seleccion={seleccion} setSeleccion={setSeleccion} alNoEncontrar={pedirModelo} />
               </div>
 
-              {/* Modo: buscar modelo */}
-              <div id="modo-modelo" role="tabpanel" aria-labelledby="modo-tab-modelo" hidden={modo !== 'modelo'}>
-                <Buscador api={api} seleccion={seleccion} setSeleccion={setSeleccion} />
+              {/* No encuentra su coche: nos envía el modelo y calculamos la talla a mano */}
+              <div className="coche-manual" hidden={!manual}>
+                <div className="campo">
+                  <label htmlFor="coche-manual">Marca, modelo y año de tu coche</label>
+                  <input
+                    ref={campoManual}
+                    id="coche-manual"
+                    type="text"
+                    maxLength={120}
+                    autoComplete="off"
+                    placeholder="Ej.: Seat León ST 2019"
+                    value={modeloManual}
+                    onChange={(e) => setModeloManual(e.target.value)}
+                  />
+                </div>
                 <p className="nota-pequena">
-                  ¿No encuentras tu coche?{' '}
-                  <button className="enlace" type="button" onClick={() => cambiarModo('talla', true)}>
-                    Elige el tamaño
+                  Con el modelo buscamos sus medidas, calculamos la talla y te confirmamos el precio al responder a tu
+                  solicitud. Mientras, te mostramos el precio de la talla más pequeña a la más grande.
+                </p>
+                <p className="nota-pequena">
+                  <button className="enlace" type="button" onClick={() => setManual(false)}>
+                    Volver al buscador
                   </button>
                 </p>
-              </div>
-
-              {/* Modo: elegir tamaño */}
-              <div id="modo-talla" role="tabpanel" aria-labelledby="modo-tab-talla" hidden={modo !== 'talla'}>
-                <div className="opciones opciones--4">
-                  {TALLAS.map((t) => (
-                    <Opcion
-                      key={t.id}
-                      tipo="radio"
-                      name="talla"
-                      value={t.id}
-                      checked={tallaElegida === t.id}
-                      onChange={() => setTallaElegida(t.id)}
-                      titulo={
-                        <>
-                          <span className="opcion__talla">{t.id}</span>
-                          <br />
-                          {t.nombre}
-                        </>
-                      }
-                      desc={
-                        <>
-                          {t.tipos}. <i>Ej.: {t.ejemplo}</i>
-                        </>
-                      }
-                    />
-                  ))}
-                </div>
-              </div>
-
-              {/* Modo: medidas manuales */}
-              <div id="modo-medidas" role="tabpanel" aria-labelledby="modo-tab-medidas" hidden={modo !== 'medidas'}>
-                <p className="paso__ayuda" style={{ marginTop: 0 }}>
-                  Mira la ficha técnica de tu coche. Ancho sin retrovisores. Puedes escribir metros (4,28) o milímetros
-                  (4280).
-                </p>
-                <div className="medidas">
-                  {(['largo', 'ancho', 'alto'] as Dimension[]).map((dim) => {
-                    const invalido = medidasTexto[dim].trim() !== '' && valores[dim] == null;
-                    return (
-                      <div key={dim} className={`campo${invalido ? ' is-error' : ''}`}>
-                        <label htmlFor={`m-${dim}`}>{dim[0].toUpperCase() + dim.slice(1)}</label>
-                        <input
-                          id={`m-${dim}`}
-                          type="text"
-                          inputMode="decimal"
-                          placeholder={PISTAS[dim]}
-                          value={medidasTexto[dim]}
-                          onChange={(e) => setMedidasTexto((v) => ({ ...v, [dim]: e.target.value }))}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="coche-ficha" hidden={!medidas} aria-live="polite">
-                  {medidas && (
-                    <>
-                      <div>
-                        <div className="coche-ficha__nombre">Índice {formatoDecimal(medidas.indice)}</div>
-                        <div className="coche-ficha__datos">I = L × A × (1 + 0,25 × (H − 1,45))</div>
-                      </div>
-                      <div className="coche-ficha__talla">
-                        <b>{medidas.talla.id}</b>
-                        <span>{medidas.talla.nombre}</span>
-                      </div>
-                    </>
-                  )}
-                </div>
               </div>
             </fieldset>
 
@@ -837,8 +750,8 @@ export default function Calculadora() {
                 <span className="paso__num">03</span>
                 <h3 className="paso__titulo">¿Cómo está tu coche?</h3>
               </div>
-              <div className="opciones opciones--2">
-                {NIVELES.map((n) => (
+              <div className="opciones opciones--3">
+                {NIVELES_WEB.map((n) => (
                   <Opcion
                     key={n.id}
                     tipo="radio"
@@ -875,7 +788,8 @@ export default function Calculadora() {
               </div>
               <div className="opciones opciones--2">
                 {EXTRAS.map((x) => {
-                  const precio = precioExtra(x, talla?.id ?? 'S');
+                  const precio = precioExtra(x, tallasPosibles[0] ?? TALLA_MENOR);
+                  const hasta = precioExtra(x, tallasPosibles[tallasPosibles.length - 1] ?? TALLA_MENOR);
                   return (
                     <Opcion
                       key={x.id}
@@ -888,7 +802,7 @@ export default function Calculadora() {
                       desc={x.descripcion}
                       precio={
                         <span className={`opcion__precio${precio == null ? ' opcion__precio--pend' : ''}`}>
-                          {precio == null ? 'Precio a consultar' : `+ ${formatoEuros(precio)}`}
+                          {precio == null ? 'Precio a consultar' : `+ ${formatoRango(precio, hasta ?? undefined)}`}
                         </span>
                       }
                     />
@@ -903,10 +817,14 @@ export default function Calculadora() {
             <span className="resumen__etiqueta" id="resumen-titulo">
               Precio orientativo
             </span>
-            <div className={`resumen__precio${presupuesto ? '' : ' resumen__precio--vacio'}`} aria-live="polite">
+            <div
+              className={`resumen__precio${presupuesto ? '' : ' resumen__precio--vacio'}${esRango ? ' resumen__precio--rango' : ''}`}
+              aria-live="polite"
+            >
               {presupuesto ? (
                 <>
                   {presupuesto.total.toLocaleString('es-ES')}
+                  {esRango && `–${presupuesto.totalHasta?.toLocaleString('es-ES')}`}
                   <span className="moneda">€</span>
                 </>
               ) : (
@@ -915,15 +833,17 @@ export default function Calculadora() {
             </div>
             <div className="resumen__sub">
               {presupuesto
-                ? presupuesto.servicio + (presupuesto.extrasPendientes.length ? ' · extras a consultar' : '')
+                ? presupuesto.servicio +
+                  (talla ? '' : ' · según la talla, por confirmar') +
+                  (presupuesto.extrasPendientes.length ? ' · extras a consultar' : '')
                 : 'Completa los pasos para ver tu precio'}
             </div>
             <ul className="resumen__lineas">
-              {talla && (
+              {cocheListo && (
                 <li className="is-meta">
                   <span>Coche</span>
                   <span>
-                    {desc?.nombre ? `${seleccion.coche?.nombre ?? ''} · ` : ''}Talla {talla.id}
+                    {talla ? `${seleccion.coche?.nombre ?? ''} · Talla ${talla.id}` : `${modeloEscrito} · talla por confirmar`}
                   </span>
                 </li>
               )}
@@ -936,7 +856,7 @@ export default function Calculadora() {
               {presupuesto?.lineas.map((l) => (
                 <li key={l.concepto}>
                   <span>{l.concepto}</span>
-                  <span>{formatoEuros(l.precio)}</span>
+                  <span>{formatoRango(l.precio, l.hasta)}</span>
                 </li>
               ))}
               {presupuesto?.extrasPendientes.map((nombre) => (
@@ -962,7 +882,7 @@ export default function Calculadora() {
       <div className={`calc-barra${barraVisible ? ' is-visible' : ''}`} aria-hidden={!barraVisible}>
         <div className="calc-barra__precio">
           <small>Precio orientativo</small>
-          <span>{presupuesto ? formatoEuros(presupuesto.total) : '—'}</span>
+          <span>{presupuesto ? formatoRango(presupuesto.total, presupuesto.totalHasta) : '—'}</span>
         </div>
         <button
           className="btn btn--oro"

@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CONFIG } from '@/lib/config';
 import { enviarCorreo, ErrorEnvio } from '@/lib/mailer';
+import { formatoRango } from '@/lib/pricing';
 import { usePresupuesto, type PresupuestoCalculado } from './Presupuesto';
 
 /**
@@ -92,7 +93,7 @@ function construirCorreo(datos: Record<Campo, string>, p: PresupuestoCalculado |
   if (p) {
     Object.assign(campos, {
       'Precio orientativo': p.totalTexto,
-      Desglose: p.lineas.map((l) => `${l.concepto}: ${l.precio} €`).join(' · '),
+      Desglose: p.lineas.map((l) => `${l.concepto}: ${formatoRango(l.precio, l.hasta)}`).join(' · '),
       'Estado del coche': p.nivel + (p.requiereFotos ? ' (pedir fotos antes de ir)' : ''),
       Talla: p.talla,
       'Cómo se calculó la talla': p.origenTalla,

@@ -3,6 +3,7 @@
  */
 import {
   EXTRAS,
+  NIVEL_DESDE,
   NIVELES,
   PRECIOS,
   TALLAS,
@@ -57,16 +58,12 @@ export function precioExtra(extra: Extra, tallaId: TallaId): number | null {
   return extra.precio;
 }
 
-/** Precio mínimo ("desde") de un conjunto de zonas en toda la tabla. */
-export function precioDesde(zonas: Zona[]) {
-  let min = Infinity;
-  for (const nivel of NIVELES) {
-    for (const talla of TALLAS) {
-      const total = zonas.reduce((s, z) => s + precioZona(z, nivel.id, talla.id), 0);
-      min = Math.min(min, total);
-    }
-  }
-  return min;
+/**
+ * Precio «desde» de un conjunto de zonas: el de la talla más barata con el
+ * nivel indicado (por defecto, uso normal; ver NIVEL_DESDE).
+ */
+export function precioDesde(zonas: Zona[], nivelId: NivelId = NIVEL_DESDE) {
+  return Math.min(...TALLAS.map((t) => zonas.reduce((s, z) => s + precioZona(z, nivelId, t.id), 0)));
 }
 
 export const NOMBRE_ZONA: Record<Zona, string> = { interior: 'Interior', exterior: 'Exterior', tapiceria: 'Tapicería' };
@@ -74,10 +71,14 @@ export const NOMBRE_ZONA: Record<Zona, string> = { interior: 'Interior', exterio
 export interface LineaPresupuesto {
   concepto: string;
   precio: number;
+  /** Con la talla por confirmar: precio en la talla más grande (`precio` es el de la más pequeña). */
+  hasta?: number;
 }
 
 export interface Presupuesto {
   total: number;
+  /** Con la talla por confirmar: total en la talla más grande (`total` es el de la más pequeña). */
+  totalHasta?: number;
   lineas: LineaPresupuesto[];
   extrasPendientes: string[];
   requiereFotos: boolean;
@@ -114,6 +115,34 @@ export function calcularPresupuesto({
     extrasPendientes,
     requiereFotos: Boolean(getNivel(nivelId)?.requiereFotos),
   };
+}
+
+/**
+ * Presupuesto cuando aún no sabemos la talla del coche (el cliente no lo
+ * encontró en el buscador): va de la talla más pequeña a la más grande.
+ */
+export function presupuestoSinTalla({
+  nivelId,
+  zonas,
+  extras = [],
+}: {
+  nivelId: NivelId;
+  zonas: Zona[];
+  extras?: string[];
+}): Presupuesto {
+  const menor = calcularPresupuesto({ tallaId: TALLAS[0].id, nivelId, zonas, extras });
+  const mayor = calcularPresupuesto({ tallaId: TALLAS[TALLAS.length - 1].id, nivelId, zonas, extras });
+  return {
+    ...menor,
+    totalHasta: mayor.total,
+    lineas: menor.lineas.map((l, i) => ({ ...l, hasta: mayor.lineas[i].precio })),
+  };
+}
+
+/** 60, 90 → "60–90 €" · 60, 60 → "60 €" · 60 → "60 €" */
+export function formatoRango(desde: number, hasta?: number) {
+  if (hasta == null || hasta === desde) return formatoEuros(desde);
+  return `${desde.toLocaleString('es-ES')}–${formatoEuros(hasta)}`;
 }
 
 /** 7.6789 → "7,68" */
