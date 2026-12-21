@@ -123,7 +123,6 @@ export default function Portafolio({ fotos, error }: { fotos: Foto[]; error: boo
               data-respaldo={f.respaldo || undefined}
               onError={(e) => usarRespaldo(e, f.respaldo)}
             />
-            {f.titulo && <span className="galeria__pie">{f.titulo}</span>}
           </button>
         ))}
       </div>
