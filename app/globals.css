@@ -676,23 +676,35 @@ body::after {
   background: var(--negro-2);
 }
 
+/* Es también .container: centrada y con el mismo ancho que el resto de la web */
 .ventajas__lista {
+  --hueco: clamp(2rem, 5vw, 4.5rem);
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  margin: 0;
-  padding: 0;
+  gap: var(--hueco);
+  margin-block: 0;
   list-style: none;
 }
 
 .ventaja {
+  position: relative;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 1.1rem;
-  padding: 1.9rem clamp(1rem, 3vw, 2.5rem);
+  padding: 2rem 0;
 }
 
-.ventaja + .ventaja {
-  border-left: 1px solid var(--borde);
+/* Separador: una raya corta en mitad del hueco */
+.ventaja + .ventaja::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(var(--hueco) / -2);
+  width: 1px;
+  height: 2.75rem;
+  background: var(--borde-fuerte);
+  transform: translateY(-50%);
 }
 
 .ventaja__num {
@@ -719,14 +731,36 @@ body::after {
   text-transform: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 960px) {
   .ventajas__lista {
-    grid-template-columns: 1fr;
+    --hueco: 1.5rem;
   }
 
-  .ventaja + .ventaja {
-    border-left: 0;
-    border-top: 1px solid var(--borde);
+  .ventaja {
+    flex-direction: column;
+    justify-content: flex-start; /* números alineados arriba aunque un texto ocupe dos líneas */
+    gap: 0.6rem;
+    text-align: center;
+  }
+}
+
+@media (max-width: 640px) {
+  .ventajas__lista {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .ventaja {
+    padding: 1.5rem 0;
+  }
+
+  /* En columna, el separador es una raya corta horizontal */
+  .ventaja + .ventaja::before {
+    top: 0;
+    left: 50%;
+    width: 2.75rem;
+    height: 1px;
+    transform: translateX(-50%);
   }
 }
 
