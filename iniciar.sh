@@ -51,7 +51,7 @@ fi
 # 3. Variables de entorno (opcionales)
 if [ ! -f .env.local ] && [ ! -f .env ]; then
   echo
-  echo "ℹ Sin .env.local: la calculadora usa las medidas aproximadas y el portafolio sale de galeria.json."
+  echo "ℹ Sin .env.local: la calculadora no busca medidas (talla por confirmar) y el portafolio sale de galeria.json."
   echo "  Para probar Apify o Google Drive, copia .env.example como .env.local y rellénalo."
 fi
 

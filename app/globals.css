@@ -1064,21 +1064,6 @@ body::after {
   background: var(--gris-1);
 }
 
-.buscador__input {
-  padding-left: 3rem;
-}
-
-.buscador__lupa {
-  position: absolute;
-  top: 50%;
-  left: 1.1rem;
-  width: 18px;
-  height: 18px;
-  color: var(--gris-5);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
 .buscador__lista {
   position: absolute;
   top: calc(100% + 4px);
@@ -1113,11 +1098,6 @@ body::after {
   font-weight: 400;
 }
 
-.buscador__opcion mark {
-  background: none;
-  color: var(--oro-claro);
-}
-
 .buscador__opcion small {
   color: var(--gris-5);
   white-space: nowrap;
@@ -1126,43 +1106,6 @@ body::after {
 .buscador__opcion[aria-selected='true'],
 .buscador__opcion:hover {
   background: var(--gris-2);
-}
-
-.buscador__vacio {
-  padding: 0.9rem 1.1rem;
-  color: var(--gris-5);
-  font-size: 0.95rem;
-}
-
-.buscador__cabecera {
-  padding: 0.55rem 1.1rem 0.6rem;
-  border-bottom: 1px solid var(--borde);
-  color: var(--gris-5);
-  font-size: 0.7rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-
-.buscador__cabecera a,
-.coche-ficha__fuente a {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: rgba(201, 164, 92, 0.6);
-  text-underline-offset: 3px;
-  white-space: nowrap;
-}
-
-.buscador__cabecera a:hover,
-.coche-ficha__fuente a:hover {
-  color: var(--oro-claro);
-}
-
-.buscador__ampliar {
-  border-top: 1px solid var(--borde);
-}
-
-.buscador__ampliar span {
-  color: var(--oro-claro);
 }
 
 .cargando-texto::before {
@@ -1176,82 +1119,6 @@ body::after {
   border-radius: 50%;
   vertical-align: -0.08em;
   animation: girar 0.8s linear infinite;
-}
-
-.coche-ficha {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 1.25rem;
-  align-items: center;
-  margin-top: 1rem;
-  padding: 1.25rem 1.4rem;
-  border: 1px solid rgba(201, 164, 92, 0.35);
-  background: linear-gradient(90deg, rgba(201, 164, 92, 0.07), transparent 70%);
-}
-
-.coche-ficha[hidden] {
-  display: none;
-}
-
-.coche-ficha__nombre {
-  color: var(--blanco);
-  font-family: var(--serif);
-  font-size: 1.45rem;
-  line-height: 1.2;
-}
-
-.coche-ficha__datos {
-  margin-top: 0.35rem;
-  color: var(--gris-5);
-  font-size: 0.88rem;
-}
-
-.coche-ficha__anos {
-  color: var(--gris-5);
-  font-size: 0.75em;
-}
-
-.coche-ficha__fuente {
-  display: block;
-  margin-top: 0.45rem;
-  color: var(--gris-5);
-  font-size: 0.78rem;
-  letter-spacing: 0.03em;
-}
-
-.coche-ficha__fuente.is-oficial {
-  color: var(--oro-claro);
-}
-
-.coche-ficha__mensaje {
-  grid-column: 1 / -1;
-  color: var(--gris-6);
-  font-size: 0.95rem;
-}
-
-.coche-ficha__mensaje b {
-  color: var(--blanco);
-  font-weight: 400;
-}
-
-.coche-ficha__talla {
-  text-align: center;
-}
-
-.coche-ficha__talla b {
-  display: block;
-  color: var(--oro);
-  font-family: var(--serif);
-  font-size: 2.4rem;
-  font-weight: 400;
-  line-height: 1;
-}
-
-.coche-ficha__talla span {
-  color: var(--gris-6);
-  font-size: 0.66rem;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
 }
 
 .nota-pequena {
@@ -1270,9 +1137,109 @@ body::after {
   padding-bottom: 0;
 }
 
-/* «No encuentro mi coche»: el cliente escribe el modelo */
-.coche-manual .nota-pequena {
+/* Paso 1: marca, modelo y año */
+.coche-campos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 0.7fr);
+  gap: 0.75rem;
+}
+
+.buscador__lista--campo {
+  max-height: 280px;
+}
+
+@media (max-width: 640px) {
+  .coche-campos {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .coche-campos > .campo:nth-child(2) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+.coche-buscar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  margin-top: 1.1rem;
+}
+
+.coche-buscar__nota {
+  flex: 1 1 16rem;
+  color: var(--gris-5);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+/* Estado de la búsqueda de medidas */
+.busqueda {
+  margin-top: 1.25rem;
+  padding: 1.15rem 1.3rem;
+  border: 1px solid var(--borde-fuerte);
+  background: var(--negro-3);
+}
+
+.busqueda--buscando {
+  border-color: rgba(201, 164, 92, 0.35);
+  background: linear-gradient(90deg, rgba(201, 164, 92, 0.07), transparent 70%);
+}
+
+.busqueda__titulo {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  margin-bottom: 0.5rem;
+  color: var(--blanco);
+  font-size: 0.95rem;
+}
+
+.busqueda > .opciones + .nota-pequena {
+  margin-top: 0.8rem;
+}
+
+.busqueda__tiempo {
+  color: var(--oro-claro);
+  font-variant-numeric: tabular-nums;
+}
+
+.busqueda__texto {
+  color: var(--gris-6);
+  font-size: 0.92rem;
   line-height: 1.55;
+}
+
+.busqueda__texto b {
+  color: var(--blanco);
+  font-weight: 400;
+}
+
+.busqueda__texto a,
+.busqueda .nota-pequena a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(201, 164, 92, 0.6);
+  text-underline-offset: 3px;
+}
+
+.versiones {
+  margin-top: 0.25rem;
+}
+
+.version__anios {
+  color: var(--gris-5);
+  font-family: var(--sans);
+  font-size: 0.75em;
+  white-space: nowrap;
+}
+
+.opcion__precio.version__talla {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
 }
 
 /* Tarjetas de opción (radio / checkbox) */

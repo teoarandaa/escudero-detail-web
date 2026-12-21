@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Flecha from '@/components/Flecha';
-import { buscarCoches, conMedidas, normalizar, type CocheCalc } from '@/lib/catalogo';
-import { EXTRAS, NIVELES_WEB, TALLAS, type NivelId, type TallaId, type Zona } from '@/lib/datos/precios';
+import { EXTRAS, NIVELES_WEB, TALLAS, type NivelId, type Talla, type TallaId, type Zona } from '@/lib/datos/precios';
 import {
   NOMBRE_ZONA,
   calcularPresupuesto,
+  clasificarMedidasMm,
   formatoDecimal,
   formatoEuros,
   formatoRango,
@@ -21,37 +21,48 @@ import { usePresupuesto, type PresupuestoCalculado } from './Presupuesto';
  * Calculadora de precio orientativo.
  * Coche → servicio → estado → extras → precio.
  *
- * Las medidas salen primero de la lista rápida (aproximadas, instantáneas).
- * Si la API de medidas está activa, se comprueban con las medidas oficiales
- * de cars-data.com y se puede buscar cualquier coche de su catálogo completo.
+ * El cliente escribe marca, modelo y año. Con «Buscar medidas» la web pide
+ * las medidas a auto-data.net con el actor «Car Data Scraper» de Apify; la
+ * búsqueda tarda de uno a tres minutos y va en segundo plano. Al terminar,
+ * el cliente elige su versión (generación y carrocería) y el precio pasa a
+ * ser el de su talla.
  *
- * Si el cliente no encuentra su coche, escribe el modelo y nosotros
- * calculamos la talla a mano: mientras, se muestra el precio de la talla más
- * pequeña a la más grande.
+ * Mientras tanto, o si no se encuentra el coche, se muestra el precio de la
+ * talla más pequeña a la más grande y la reserva llega con el modelo escrito:
+ * el equipo calcula la talla a mano.
  */
 
-type Fuente = 'comprobando' | 'oficial' | 'aprox' | null;
-
-interface Seleccion {
-  coche: CocheCalc | null;
-  fuente: Fuente;
-  /** Mensaje de la ficha cuando no hay coche (cargando, error…). */
-  mensaje: React.ReactNode;
-}
-
-interface ResultadoRemoto {
+/** Versión devuelta por la API (generación + carrocería, medidas en mm). */
+interface Version {
   id: string;
   nombre: string;
-  anios: string;
   carroceria: string;
-}
-
-interface MedidasApi {
+  anios: string;
   largo: number;
   ancho: number;
   alto: number;
-  version?: string;
-  nombre?: string;
+  variantes: number;
+}
+
+type RespuestaApi =
+  | { estado: 'buscando'; desde: number }
+  | { estado: 'listo'; marca: string; modelo: string; versiones: Version[] }
+  | { estado: 'no-encontrado'; motivo: 'marca' | 'modelo' }
+  | { estado: 'sin-anio'; marca: string; modelo: string }
+  | { estado: 'sin-busqueda' };
+
+type Busqueda =
+  | { estado: 'inactiva' }
+  | { estado: 'buscando'; clave: string; desde: number }
+  | { estado: 'listo'; clave: string; modelo: string; versiones: Version[] }
+  | { estado: 'no-encontrado'; clave: string; motivo: 'marca' | 'modelo' }
+  | { estado: 'sin-anio'; clave: string }
+  | { estado: 'error'; clave: string; codigo: string };
+
+interface DatosCoche {
+  marca: string;
+  modelo: string;
+  anio: string;
 }
 
 const ZONAS: { id: Zona; desc: string }[] = [
@@ -60,16 +71,33 @@ const ZONAS: { id: Zona; desc: string }[] = [
   { id: 'tapiceria', desc: 'Asientos, moquetas y alfombrillas' },
 ];
 
-/** Mínimo de letras del modelo escrito a mano para darlo por bueno. */
-const MIN_MODELO = 3;
 const TALLA_MENOR = TALLAS[0].id;
 const TALLA_MAYOR = TALLAS[TALLAS.length - 1].id;
 
+const ANIO_ACTUAL = new Date().getFullYear();
+const ANIOS = Array.from({ length: ANIO_ACTUAL - 1980 + 1 }, (_, i) => ANIO_ACTUAL - i);
+
+/** Cada cuánto se pregunta cómo va la búsqueda, y cuándo se da por perdida. */
+const INTERVALO_MS = 4000;
+const ESPERA_MAX_MS = 7 * 60 * 1000;
+
 const m = (mm: number) => formatoDecimal(mm / 1000);
+const limpio = (s: string) => s.trim().replace(/\s+/g, ' ');
+const normalizar = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+const claveDe = (c: DatosCoche) => `${normalizar(limpio(c.marca))}|${normalizar(limpio(c.modelo))}|${c.anio}`;
 
 function nombreServicio(zonas: Zona[]) {
   if (zonas.length === 3) return 'Limpieza integral';
   return zonas.map((z) => NOMBRE_ZONA[z]).join(' + ');
+}
+
+function tiempo(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -84,40 +112,48 @@ class ErrorApi extends Error {
   }
 }
 
-async function pedirApi<T>(ruta: string, ms = 60000): Promise<T> {
-  const r = await fetch(ruta, { signal: AbortSignal.timeout(ms) });
+async function pedirApi<T>(ruta: string, init: RequestInit = {}, ms = 30000): Promise<T> {
+  const r = await fetch(ruta, { ...init, signal: AbortSignal.timeout(ms) });
   const datos = await r.json().catch(() => ({}));
   if (!r.ok) throw new ErrorApi(datos.error || String(r.status));
   return datos as T;
 }
 
-interface Api {
-  /** 'pendiente' (comprobando) · 'lista' · 'no' (sin token de Apify o sin respuesta). */
-  estado: 'pendiente' | 'lista' | 'no';
-  lista: React.RefObject<Promise<boolean>>;
-}
-
-/** Comprueba al cargar si las medidas oficiales están disponibles. */
-function useApiMedidas(): Api {
-  const [estado, setEstado] = useState<Api['estado']>('pendiente');
-  const lista = useRef<Promise<boolean>>(Promise.resolve(false));
+/** Comprueba al cargar si la búsqueda de medidas está disponible. */
+function useApiMedidas() {
+  const [estado, setEstado] = useState<'pendiente' | 'lista' | 'no'>('pendiente');
   useEffect(() => {
     let vivo = true;
-    const p = pedirApi<{ medidas?: boolean }>('/api/salud', 20000)
+    pedirApi<{ medidas?: boolean }>('/api/salud', {}, 20000)
       .then((d) => d.medidas === true)
-      .catch(() => false);
-    lista.current = p;
-    p.then((ok) => vivo && setEstado(ok ? 'lista' : 'no'));
+      .catch(() => false)
+      .then((ok) => vivo && setEstado(ok ? 'lista' : 'no'));
     return () => {
       vivo = false;
     };
   }, []);
-  return { estado, lista };
+  return estado;
+}
+
+/** Marcas que se pueden buscar (se cargan la primera vez que hacen falta). */
+function useMarcas() {
+  const [marcas, setMarcas] = useState<string[]>([]);
+  const pedidas = useRef(false);
+  const cargar = () => {
+    if (pedidas.current) return;
+    pedidas.current = true;
+    pedirApi<{ marcas?: string[] }>('/api/coches/marcas')
+      .then((d) => setMarcas(Array.isArray(d.marcas) ? d.marcas : []))
+      .catch(() => {
+        pedidas.current = false;
+      });
+  };
+  return { marcas, cargar };
 }
 
 const FuenteDatos = () => (
-  <a href="https://cars-data.com" target="_blank" rel="noopener">
-    Datos de cars-data.com
+  <a href="https://www.auto-data.net" target="_blank" rel="noopener">
+    auto-data.net
   </a>
 );
 
@@ -162,362 +198,318 @@ function Opcion({
 }
 
 /* ------------------------------------------------------------------ */
-/* Buscador de modelos (combobox accesible)                            */
+/* Campo de marca con sugerencias (combobox accesible)                 */
 /* ------------------------------------------------------------------ */
 
-type OpcionLista =
-  | { tipo: 'local'; c: CocheCalc }
-  | { tipo: 'ampliar' }
-  | { tipo: 'remoto'; r: ResultadoRemoto }
-  /** «No lo encuentro»: el cliente nos envía el modelo. */
-  | { tipo: 'manual' };
-
-const MANUAL: OpcionLista = { tipo: 'manual' };
-
-function idOpcion(o: OpcionLista, i: number) {
-  if (o.tipo === 'local') return `coche-op-${o.c.id}`;
-  if (o.tipo === 'ampliar') return 'coche-op-ampliar';
-  if (o.tipo === 'manual') return 'coche-op-manual';
-  return `coche-op-r${i}`;
+function sugerencias(texto: string, marcas: string[], max = 8) {
+  const t = normalizar(limpio(texto));
+  if (!t) return [];
+  const empiezan: string[] = [];
+  const contienen: string[] = [];
+  for (const marca of marcas) {
+    const n = normalizar(marca);
+    if (n === t) continue; // ya está escrita entera
+    if (n.startsWith(t)) empiezan.push(marca);
+    else if (n.includes(t) || n.replace(/[^a-z0-9]/g, '').startsWith(t.replace(/[^a-z0-9]/g, ''))) contienen.push(marca);
+  }
+  return [...empiezan, ...contienen].slice(0, max);
 }
 
-function Buscador({
-  api,
-  seleccion,
-  setSeleccion,
-  alNoEncontrar,
+function CampoMarca({
+  valor,
+  setValor,
+  marcas,
+  alEnfocar,
 }: {
-  api: Api;
-  seleccion: Seleccion;
-  setSeleccion: (s: Seleccion) => void;
-  /** Pasa al modo «envíanos tu modelo», con lo que el cliente haya escrito. */
-  alNoEncontrar: (modelo: string) => void;
+  valor: string;
+  setValor: (v: string) => void;
+  marcas: string[];
+  alEnfocar: () => void;
 }) {
-  const [texto, setTexto] = useState('');
   const [abierta, setAbierta] = useState(false);
-  const [opciones, setOpciones] = useState<OpcionLista[]>([]);
   const [activo, setActivo] = useState(-1);
-  const [cabecera, setCabecera] = useState<React.ReactNode>(null);
-  const [aviso, setAviso] = useState<React.ReactNode>(null);
-  const turno = useRef(0); // descarta respuestas que llegan tarde
   const input = useRef<HTMLInputElement>(null);
-  const lista = useRef<HTMLUListElement>(null);
+  const opciones = sugerencias(valor, marcas);
+  const visible = abierta && opciones.length > 0;
 
-  const visible = abierta && texto.trim() !== '';
-
-  useEffect(() => {
-    if (visible && activo >= 0) lista.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [visible, activo]);
-
-  const puedeAmpliar = (q: string) => api.estado !== 'no' && normalizar(q).replace(/[^a-z0-9]/g, '').length >= 3;
-
-  const buscarLocal = (q: string) => {
-    const ops: OpcionLista[] = buscarCoches(q).map((c) => ({ tipo: 'local', c }));
-    const hayLocales = ops.length > 0;
-    const ampliar = puedeAmpliar(q);
-    setCabecera(null);
-    setAviso(hayLocales ? null : ampliar ? 'No está en nuestra lista rápida.' : 'No lo encontramos en nuestra lista.');
-    if (ampliar) ops.push({ tipo: 'ampliar' });
-    // Sin resultados, ofrece enviarnos el modelo (con resultados, queda el enlace de debajo)
-    if (!hayLocales) ops.push(MANUAL);
-    setOpciones(ops);
-    setActivo(-1);
-    return ops;
-  };
-
-  const buscarRemoto = async () => {
-    const q = texto.trim();
-    const mio = ++turno.current;
-    setOpciones([]);
-    setCabecera(null);
-    setActivo(-1);
-    setAviso(<Cargando>Buscando «{q}» en la base completa…</Cargando>);
-    setAbierta(true);
-    const ok = await api.lista.current;
-    if (mio !== turno.current) return;
-    const noDisponible = 'La búsqueda ampliada no está disponible ahora mismo.';
-    if (!ok) {
-      setAviso(noDisponible);
-      setOpciones([MANUAL]);
-    } else {
-      try {
-        const { resultados = [] } = await pedirApi<{ resultados?: ResultadoRemoto[] }>(
-          `/api/coches/buscar?q=${encodeURIComponent(q)}`,
-        );
-        if (mio !== turno.current) return;
-        setOpciones([...resultados.map((r): OpcionLista => ({ tipo: 'remoto', r })), MANUAL]);
-        setCabecera(
-          resultados.length ? (
-            <>
-              Base completa · <FuenteDatos />
-            </>
-          ) : null,
-        );
-        setAviso(resultados.length ? null : 'Tampoco aparece en la base completa.');
-      } catch (e) {
-        if (mio !== turno.current) return;
-        setAviso(
-          (e as ErrorApi).codigo === 'limite'
-            ? 'Has hecho muchas búsquedas seguidas. Prueba dentro de un rato.'
-            : noDisponible,
-        );
-        setOpciones([MANUAL]);
-      }
-    }
-    if (document.activeElement === input.current) setAbierta(true);
-  };
-
-  /** Coche de la lista rápida: precio al momento y, después, medidas oficiales. */
-  const elegirLocal = async (c: CocheCalc) => {
-    const mio = ++turno.current;
-    const sinApi = api.estado === 'no';
-    setSeleccion({ coche: c, fuente: sinApi ? null : 'comprobando', mensaje: null });
-    setTexto(`${c.nombre} (${c.anos})`);
+  const elegir = (marca: string) => {
+    setValor(marca);
     setAbierta(false);
-    if (sinApi) return;
-
-    const ok = await api.lista.current;
-    if (mio !== turno.current) return;
-    if (!ok) {
-      setSeleccion({ coche: c, fuente: null, mensaje: null });
-      return;
-    }
-    try {
-      const [desde, hasta] = c.anos.split(/[–-]/).map((x) => parseInt(x, 10));
-      const p = new URLSearchParams({ marca: c.marca, modelo: c.modelo });
-      if (desde) p.set('desde', String(desde));
-      if (hasta) p.set('hasta', String(hasta));
-      const med = await pedirApi<MedidasApi>(`/api/coches/medidas?${p}`);
-      if (mio !== turno.current) return;
-      setSeleccion({ coche: conMedidas(c, med), fuente: 'oficial', mensaje: null });
-    } catch {
-      if (mio !== turno.current) return;
-      setSeleccion({ coche: c, fuente: 'aprox', mensaje: null });
-    }
+    setActivo(-1);
   };
-
-  /** Coche del catálogo completo: hay que esperar a sus medidas. */
-  const elegirRemoto = async (r: ResultadoRemoto) => {
-    const mio = ++turno.current;
-    setTexto(r.anios ? `${r.nombre} (${r.anios})` : r.nombre);
-    setAbierta(false);
-    setSeleccion({ coche: null, fuente: null, mensaje: <Cargando>Cargando medidas…</Cargando> });
-    try {
-      const med = await pedirApi<MedidasApi>(`/api/coches/medidas/${encodeURIComponent(r.id)}`);
-      if (mio !== turno.current) return;
-      const base = { id: `cd-${r.id}`, marca: '', modelo: '', nombre: r.nombre, anos: r.anios };
-      setSeleccion({ coche: conMedidas(base, med), fuente: 'oficial', mensaje: null });
-    } catch (e) {
-      if (mio !== turno.current) return;
-      const sinMedidas = (e as ErrorApi).codigo === 'sin-medidas';
-      const modelo = r.anios ? `${r.nombre} (${r.anios})` : r.nombre;
-      setSeleccion({
-        coche: null,
-        fuente: null,
-        mensaje: (
-          <>
-            {sinMedidas
-              ? 'No tenemos las medidas de esta versión. '
-              : 'No hemos podido cargar las medidas ahora mismo. '}
-            <button className="enlace enlace--texto" type="button" onClick={() => alNoEncontrar(modelo)}>
-              Envíanos el modelo
-            </button>{' '}
-            y calculamos nosotros la talla.
-          </>
-        ),
-      });
-    }
-  };
-
-  const elegir = (o: OpcionLista | undefined) => {
-    if (!o) return;
-    if (o.tipo === 'local') elegirLocal(o.c);
-    else if (o.tipo === 'ampliar') buscarRemoto();
-    else if (o.tipo === 'remoto') elegirRemoto(o.r);
-    else {
-      setAbierta(false);
-      alNoEncontrar(texto.trim());
-    }
-  };
-
-  const alEscribir = (valor: string) => {
-    turno.current++;
-    setTexto(valor);
-    if (seleccion.coche || seleccion.mensaje) setSeleccion({ coche: null, fuente: null, mensaje: null });
-    buscarLocal(valor);
-    setAbierta(true);
-  };
-
-  const alPulsarTecla = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const ops = visible ? opciones : buscarLocal(texto);
-      if (!ops.length) return;
-      e.preventDefault();
-      const d = e.key === 'ArrowDown' ? 1 : -1;
-      const desde = visible ? activo : -1;
-      setActivo((desde + d + ops.length) % ops.length);
-      setAbierta(true);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (visible && opciones.length) elegir(opciones[Math.max(activo, 0)]);
-    } else if (e.key === 'Escape') {
-      setAbierta(false);
-    }
-  };
-
-  const { coche, fuente, mensaje } = seleccion;
 
   return (
-    <>
-      <div className="buscador">
-        <label className="sr-only" htmlFor="buscar-coche">
-          Marca y modelo
-        </label>
-        <svg
-          className="buscador__lupa"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
-        <input
-          ref={input}
-          className="campo-input buscador__input"
-          id="buscar-coche"
-          type="text"
-          placeholder="Escribe marca y modelo: Seat León, Golf, Qashqai…"
-          autoComplete="off"
-          spellCheck={false}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={visible}
-          aria-controls="lista-coches"
-          aria-activedescendant={visible && activo >= 0 && opciones[activo] ? idOpcion(opciones[activo], activo) : undefined}
-          value={texto}
-          onChange={(e) => alEscribir(e.target.value)}
-          onFocus={() => {
-            if (!coche && texto.trim() && !abierta) {
-              buscarLocal(texto);
-              setAbierta(true);
-            }
-          }}
-          onKeyDown={alPulsarTecla}
-          onBlur={() =>
-            setTimeout(() => {
-              if (document.activeElement !== input.current) setAbierta(false);
-            }, 150)
+    <div className="campo buscador">
+      <label htmlFor="coche-marca">Marca</label>
+      <input
+        ref={input}
+        id="coche-marca"
+        type="text"
+        maxLength={40}
+        placeholder="Seat, Volkswagen…"
+        autoComplete="off"
+        spellCheck={false}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={visible}
+        aria-controls="lista-marcas"
+        aria-activedescendant={visible && activo >= 0 ? `marca-op-${activo}` : undefined}
+        value={valor}
+        onFocus={alEnfocar}
+        onChange={(e) => {
+          setValor(e.target.value);
+          setAbierta(true);
+          setActivo(-1);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (!opciones.length) return;
+            e.preventDefault();
+            const d = e.key === 'ArrowDown' ? 1 : -1;
+            setActivo((a) => ((visible ? a : -1) + d + opciones.length) % opciones.length);
+            setAbierta(true);
+          } else if (e.key === 'Enter' && visible && activo >= 0) {
+            e.preventDefault();
+            elegir(opciones[activo]);
+          } else if (e.key === 'Escape') {
+            setAbierta(false);
           }
-        />
-        <ul
-          ref={lista}
-          className="buscador__lista"
-          id="lista-coches"
-          role="listbox"
-          aria-label="Modelos"
-          hidden={!visible}
-          // No perder el foco del campo al pulsar una opción
-          onMouseDown={(e) => {
-            if (!(e.target as HTMLElement).closest('a')) e.preventDefault();
-          }}
-        >
-          {cabecera && (
-            <li className="buscador__cabecera" role="presentation">
-              {cabecera}
-            </li>
-          )}
-          {aviso && (
-            <li className="buscador__vacio" role="presentation">
-              {aviso}
-            </li>
-          )}
-          {opciones.map((o, i) => (
-            <li
-              key={idOpcion(o, i)}
-              id={idOpcion(o, i)}
-              className={`buscador__opcion${o.tipo === 'ampliar' || o.tipo === 'manual' ? ' buscador__ampliar' : ''}`}
-              role="option"
-              aria-selected={i === activo}
-              onClick={() => elegir(o)}
-            >
-              {o.tipo === 'local' && (
-                <>
-                  <span>
-                    <b>{o.c.nombre}</b>
-                  </span>
-                  <small>
-                    {o.c.anos} · Talla {o.c.talla.id}
-                  </small>
-                </>
-              )}
-              {o.tipo === 'ampliar' && (
-                <>
-                  <span>Buscar «{texto.trim()}» en la base completa</span>
-                  <small>+100.000 versiones</small>
-                </>
-              )}
-              {o.tipo === 'remoto' && (
-                <>
-                  <span>
-                    <b>{o.r.nombre}</b>
-                  </span>
-                  <small>{[o.r.anios, o.r.carroceria].filter(Boolean).join(' · ')}</small>
-                </>
-              )}
-              {o.tipo === 'manual' && (
-                <>
-                  <span>No lo encuentro: enviar «{texto.trim()}»</span>
-                  <small>Calculamos nosotros la talla</small>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      </div>
+        }}
+        onBlur={() =>
+          setTimeout(() => {
+            if (document.activeElement !== input.current) setAbierta(false);
+          }, 150)
+        }
+      />
+      <ul
+        className="buscador__lista buscador__lista--campo"
+        id="lista-marcas"
+        role="listbox"
+        aria-label="Marcas"
+        hidden={!visible}
+        onMouseDown={(e) => e.preventDefault()}
+      >
+        {opciones.map((marca, i) => (
+          <li
+            key={marca}
+            id={`marca-op-${i}`}
+            className="buscador__opcion"
+            role="option"
+            aria-selected={i === activo}
+            onClick={() => elegir(marca)}
+          >
+            <b>{marca}</b>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
-      <div className="coche-ficha" hidden={!coche && !mensaje} aria-live="polite">
-        {coche ? (
-          <>
-            <div>
-              <div className="coche-ficha__nombre">
-                {coche.nombre} <span className="coche-ficha__anos">{coche.anos}</span>
-              </div>
-              <div className="coche-ficha__datos">
-                {m(coche.largo)} × {m(coche.ancho)} × {m(coche.alto)} m · índice {formatoDecimal(coche.indice)}
-              </div>
-              {fuente === 'comprobando' && (
-                <span className="coche-ficha__fuente">
-                  <Cargando>Comprobando medidas oficiales…</Cargando>
-                </span>
-              )}
-              {fuente === 'oficial' && (
-                <span className="coche-ficha__fuente is-oficial">
-                  Medidas oficiales · <FuenteDatos />
-                </span>
-              )}
-              {fuente === 'aprox' && <span className="coche-ficha__fuente">Medidas aproximadas</span>}
-            </div>
-            <div className="coche-ficha__talla">
-              <b>{coche.talla.id}</b>
-              <span>{coche.talla.nombre}</span>
-            </div>
-          </>
+/* ------------------------------------------------------------------ */
+/* Búsqueda de medidas en segundo plano                                */
+/* ------------------------------------------------------------------ */
+
+function useBusqueda() {
+  const [busqueda, setBusqueda] = useState<Busqueda>({ estado: 'inactiva' });
+  const turno = useRef(0);
+  const temporizador = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => clearTimeout(temporizador.current), []);
+
+  /** Aplica la respuesta; true si hay que seguir preguntando. */
+  const aplicar = (clave: string, desde: number, r: RespuestaApi): boolean => {
+    if (r.estado === 'buscando') {
+      setBusqueda({ estado: 'buscando', clave, desde });
+      return true;
+    }
+    if (r.estado === 'listo') setBusqueda({ estado: 'listo', clave, modelo: r.modelo, versiones: r.versiones });
+    else if (r.estado === 'no-encontrado') setBusqueda({ estado: 'no-encontrado', clave, motivo: r.motivo });
+    else if (r.estado === 'sin-anio') setBusqueda({ estado: 'sin-anio', clave });
+    else setBusqueda({ estado: 'error', clave, codigo: 'perdida' });
+    return false;
+  };
+
+  const buscar = async (c: DatosCoche) => {
+    clearTimeout(temporizador.current);
+    const mio = ++turno.current;
+    const clave = claveDe(c);
+    const datos = { marca: limpio(c.marca), modelo: limpio(c.modelo), anio: Number(c.anio) };
+    const inicio = Date.now();
+    setBusqueda({ estado: 'buscando', clave, desde: inicio });
+
+    const fallo = (e: unknown) => {
+      if (mio !== turno.current) return;
+      setBusqueda({ estado: 'error', clave, codigo: (e as ErrorApi).codigo || 'red' });
+    };
+
+    const preguntar = async () => {
+      if (mio !== turno.current) return;
+      if (Date.now() - inicio > ESPERA_MAX_MS) return fallo(new ErrorApi('tiempo'));
+      try {
+        const q = new URLSearchParams({ marca: datos.marca, modelo: datos.modelo, anio: String(datos.anio) });
+        const r = await pedirApi<RespuestaApi>(`/api/coches/buscar?${q}`);
+        if (mio !== turno.current) return;
+        if (aplicar(clave, inicio, r)) temporizador.current = setTimeout(preguntar, INTERVALO_MS);
+      } catch (e) {
+        // Un fallo de red puntual no corta la búsqueda: se vuelve a preguntar
+        if (e instanceof ErrorApi) return fallo(e);
+        if (mio === turno.current) temporizador.current = setTimeout(preguntar, INTERVALO_MS);
+      }
+    };
+
+    try {
+      const r = await pedirApi<RespuestaApi>('/api/coches/buscar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(datos),
+      });
+      if (mio !== turno.current) return;
+      if (aplicar(clave, inicio, r)) temporizador.current = setTimeout(preguntar, INTERVALO_MS);
+    } catch (e) {
+      fallo(e);
+    }
+  };
+
+  return { busqueda, buscar };
+}
+
+/** Cronómetro de la espera. */
+function Espera({ desde }: { desde: number }) {
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setAhora(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return <span className="busqueda__tiempo">{tiempo(ahora - desde)}</span>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Paso 1: el coche                                                    */
+/* ------------------------------------------------------------------ */
+
+function EstadoBusqueda({
+  busqueda,
+  coche,
+  versionId,
+  setVersionId,
+  reintentar,
+}: {
+  busqueda: Busqueda;
+  coche: DatosCoche;
+  versionId: string | null;
+  setVersionId: (id: string) => void;
+  reintentar: () => void;
+}) {
+  const nombre = `${limpio(coche.marca)} ${limpio(coche.modelo)}`;
+  const seguir = 'Puedes seguir igualmente: con lo que has escrito calculamos nosotros la talla.';
+
+  if (busqueda.estado === 'buscando') {
+    return (
+      <div className="busqueda busqueda--buscando" role="status">
+        <p className="busqueda__titulo">
+          <Cargando>
+            Buscando las medidas del {nombre} de {coche.anio}…
+          </Cargando>{' '}
+          <Espera desde={busqueda.desde} />
+        </p>
+        <p className="busqueda__texto">
+          Suele tardar entre 1 y 3 minutos. Mientras, sigue con los pasos: el precio se ajustará a tu coche al
+          terminar.
+        </p>
+      </div>
+    );
+  }
+
+  if (busqueda.estado === 'listo') {
+    return (
+      <div className="busqueda" role="status">
+        <p className="busqueda__titulo">
+          {busqueda.versiones.length === 1 ? 'Tu versión' : 'Elige tu versión'}
+        </p>
+        <div className="opciones opciones--2 versiones" role="radiogroup" aria-label="Versiones">
+          {busqueda.versiones.map((v) => {
+            const { indice, talla } = clasificarMedidasMm(v.largo, v.ancho, v.alto);
+            return (
+              <Opcion
+                key={v.id}
+                tipo="radio"
+                name="version"
+                value={v.id}
+                checked={versionId === v.id}
+                onChange={() => setVersionId(v.id)}
+                titulo={
+                  <>
+                    {v.nombre} <span className="version__anios">{v.anios}</span>
+                  </>
+                }
+                desc={
+                  <>
+                    {v.carroceria} · {m(v.largo)} × {m(v.ancho)} × {m(v.alto)} m · índice {formatoDecimal(indice)}
+                  </>
+                }
+                precio={
+                  <span className="opcion__precio version__talla">
+                    Talla {talla.id}
+                  </span>
+                }
+              />
+            );
+          })}
+        </div>
+        <p className="nota-pequena">
+          Medidas de <FuenteDatos />. ¿No ves la tuya? No elijas ninguna: calculamos nosotros la talla.
+        </p>
+      </div>
+    );
+  }
+
+  if (busqueda.estado === 'no-encontrado') {
+    return (
+      <div className="busqueda busqueda--aviso" role="status">
+        {busqueda.motivo === 'marca' ? (
+          <p className="busqueda__texto">Esa marca no está en la base de datos de medidas. {seguir}</p>
         ) : (
-          mensaje && <div className="coche-ficha__mensaje">{mensaje}</div>
+          <p className="busqueda__texto">
+            No encontramos el <b>{nombre}</b> en <FuenteDatos />. Prueba con el nombre del modelo sin versión ni motor
+            (por ejemplo «Leon» en vez de «Leon FR 1.5 TSI»), o sigue igualmente: calculamos nosotros la talla.
+          </p>
         )}
       </div>
+    );
+  }
 
-      <p className="nota-pequena">
-        ¿No encuentras tu coche?{' '}
-        <button className="enlace" type="button" onClick={() => alNoEncontrar(coche ? '' : texto.trim())}>
-          Envíanos el modelo
-        </button>
-      </p>
-    </>
-  );
+  if (busqueda.estado === 'sin-anio') {
+    return (
+      <div className="busqueda busqueda--aviso" role="status">
+        <p className="busqueda__texto">
+          No hay versiones del <b>{nombre}</b> fabricadas en {coche.anio}. Revisa el año o sigue igualmente: calculamos
+          nosotros la talla.
+        </p>
+      </div>
+    );
+  }
+
+  if (busqueda.estado === 'error') {
+    const limite = busqueda.codigo === 'limite';
+    return (
+      <div className="busqueda busqueda--aviso" role="status">
+        <p className="busqueda__texto">
+          {limite
+            ? 'Se han hecho muchas búsquedas seguidas y la búsqueda de medidas está en pausa. '
+            : 'No hemos podido buscar las medidas ahora mismo. '}
+          {seguir}{' '}
+          {!limite && (
+            <button className="enlace enlace--texto" type="button" onClick={reintentar}>
+              Volver a intentarlo
+            </button>
+          )}
+        </p>
+      </div>
+    );
+  }
+
+  return null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -526,17 +518,16 @@ function Buscador({
 
 export default function Calculadora() {
   const { zonasPedidas, adjuntar } = usePresupuesto();
-  const api = useApiMedidas();
+  const apiMedidas = useApiMedidas();
+  const { marcas, cargar: cargarMarcas } = useMarcas();
+  const { busqueda: busquedaActual, buscar } = useBusqueda();
 
-  const [seleccion, setSeleccion] = useState<Seleccion>({ coche: null, fuente: null, mensaje: null });
-  /** El cliente no encuentra su coche y nos escribe el modelo. */
-  const [manual, setManual] = useState(false);
-  const [modeloManual, setModeloManual] = useState('');
+  const [coche, setCoche] = useState<DatosCoche>({ marca: '', modelo: '', anio: '' });
+  const [versionId, setVersionId] = useState<string | null>(null);
   const [nivelId, setNivelId] = useState<NivelId | null>(null);
   const [zonasMarcadas, setZonasMarcadas] = useState<Set<Zona>>(() => new Set(ZONAS.map((z) => z.id)));
   const [extrasMarcados, setExtrasMarcados] = useState<Set<string>>(() => new Set());
 
-  const campoManual = useRef<HTMLInputElement>(null);
   const seccion = useRef<HTMLElement>(null);
   const resumen = useRef<HTMLElement>(null);
   const [enSeccion, setEnSeccion] = useState(false);
@@ -560,40 +551,60 @@ export default function Calculadora() {
     };
   }, []);
 
-  /** Pasa a «envíanos tu modelo», con lo que el cliente haya escrito en el buscador. */
-  const pedirModelo = (modelo: string) => {
-    setManual(true);
-    if (modelo) setModeloManual(modelo);
-    setTimeout(() => campoManual.current?.focus(), 0);
+  /* ---------- Coche, búsqueda y talla ---------- */
+  const clave = claveDe(coche);
+  /** La búsqueda solo vale si es de lo que hay escrito ahora. */
+  const busqueda: Busqueda = busquedaActual.estado !== 'inactiva' && busquedaActual.clave === clave ? busquedaActual : { estado: 'inactiva' };
+  const versiones = busqueda.estado === 'listo' ? busqueda.versiones : [];
+  const version = versiones.find((v) => v.id === versionId) ?? null;
+  const medida = version ? clasificarMedidasMm(version.largo, version.ancho, version.alto) : null;
+  const talla: Talla | null = medida?.talla ?? null;
+
+  // Con una sola versión, se elige sola
+  useEffect(() => {
+    if (versiones.length === 1 && versionId !== versiones[0].id) setVersionId(versiones[0].id);
+  }, [versiones, versionId]);
+
+  const cambiar = (campo: keyof DatosCoche, valor: string) => {
+    setCoche((c) => ({ ...c, [campo]: valor }));
+    setVersionId(null);
   };
 
-  /* ---------- Talla y descripción del coche ---------- */
-  const modeloEscrito = modeloManual.trim().replace(/\s+/g, ' ');
-  const talla = manual ? null : (seleccion.coche?.talla ?? null);
-  /** Con el modelo escrito a mano la talla está por confirmar. */
-  const cocheListo = manual ? modeloEscrito.length >= MIN_MODELO : Boolean(talla);
+  const datosCompletos = limpio(coche.marca).length >= 2 && limpio(coche.modelo).length >= 1 && coche.anio !== '';
+  const puedeBuscar = apiMedidas !== 'no' && datosCompletos && busqueda.estado !== 'buscando';
+  const buscarMedidas = () => {
+    if (!puedeBuscar) return;
+    setVersionId(null);
+    buscar(coche);
+  };
+
+  const cocheListo = datosCompletos;
   /** Tallas posibles del coche: la suya o, si está por confirmar, de la más pequeña a la más grande. */
   const tallasPosibles: TallaId[] = !cocheListo ? [] : talla ? [talla.id] : [TALLA_MENOR, TALLA_MAYOR];
+  const nombreCoche = `${limpio(coche.marca)} ${limpio(coche.modelo)}`;
 
   const descripcionCoche = () => {
-    if (manual) {
+    if (version && medida) {
       return {
-        nombre: modeloEscrito,
-        medidas: '',
-        indice: '',
-        origen: 'El cliente no encontró su coche en la calculadora: calcular la talla con sus medidas',
+        nombre: `${nombreCoche} (${coche.anio}) · ${version.nombre}, ${version.carroceria.toLowerCase()}`,
+        medidas: `${m(version.largo)} × ${m(version.ancho)} × ${m(version.alto)} m`,
+        indice: formatoDecimal(medida.indice),
+        origen: 'Versión elegida en la calculadora · medidas de auto-data.net',
       };
     }
-    const c = seleccion.coche;
-    if (!c) return null;
-    let origen = 'Modelo elegido en la calculadora';
-    if (c.oficial) origen += ` · medidas oficiales de cars-data.com${c.oficial.version ? ` (${c.oficial.version})` : ''}`;
-    else if (api.estado !== 'no') origen += ' · medidas aproximadas';
+    const motivo: Record<Busqueda['estado'], string> = {
+      inactiva: apiMedidas === 'no' ? 'La búsqueda de medidas no estaba disponible' : 'El cliente no buscó las medidas',
+      buscando: 'La búsqueda de medidas no había terminado',
+      listo: `El cliente no eligió ninguna de las ${versiones.length} versiones encontradas`,
+      'no-encontrado': 'No aparece en auto-data.net',
+      'sin-anio': 'auto-data.net no tiene versiones de ese año',
+      error: 'La búsqueda de medidas falló',
+    };
     return {
-      nombre: c.anos ? `${c.nombre} (${c.anos})` : c.nombre,
-      medidas: `${m(c.largo)} × ${m(c.ancho)} × ${m(c.alto)} m`,
-      indice: formatoDecimal(c.indice),
-      origen,
+      nombre: `${nombreCoche} (${coche.anio})`,
+      medidas: '',
+      indice: '',
+      origen: `${motivo[busqueda.estado]}: calcular la talla a mano`,
     };
   };
 
@@ -603,7 +614,7 @@ export default function Calculadora() {
   const nivel = nivelId ? getNivel(nivelId) : undefined;
 
   const faltan: string[] = [];
-  if (!cocheListo) faltan.push(manual ? 'escribir el modelo de tu coche' : 'elegir tu coche');
+  if (!cocheListo) faltan.push('indicar marca, modelo y año de tu coche');
   if (!zonas.length) faltan.push('marcar al menos una zona');
   if (!nivelId) faltan.push('indicar el estado');
 
@@ -687,35 +698,75 @@ export default function Calculadora() {
                 <h3 className="paso__titulo">Tu coche</h3>
               </div>
 
-              <div hidden={manual}>
-                <Buscador api={api} seleccion={seleccion} setSeleccion={setSeleccion} alNoEncontrar={pedirModelo} />
-              </div>
-
-              {/* No encuentra su coche: nos envía el modelo y calculamos la talla a mano */}
-              <div className="coche-manual" hidden={!manual}>
+              <div className="coche-campos">
+                <CampoMarca
+                  valor={coche.marca}
+                  setValor={(v) => cambiar('marca', v)}
+                  marcas={marcas}
+                  alEnfocar={cargarMarcas}
+                />
                 <div className="campo">
-                  <label htmlFor="coche-manual">Marca, modelo y año de tu coche</label>
+                  <label htmlFor="coche-modelo">Modelo</label>
                   <input
-                    ref={campoManual}
-                    id="coche-manual"
+                    id="coche-modelo"
                     type="text"
-                    maxLength={120}
+                    maxLength={60}
                     autoComplete="off"
-                    placeholder="Ej.: Seat León ST 2019"
-                    value={modeloManual}
-                    onChange={(e) => setModeloManual(e.target.value)}
+                    spellCheck={false}
+                    placeholder="León, Golf, Clase A…"
+                    aria-describedby="coche-ayuda"
+                    value={coche.modelo}
+                    onChange={(e) => cambiar('modelo', e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        buscarMedidas();
+                      }
+                    }}
                   />
                 </div>
-                <p className="nota-pequena">
-                  Con el modelo buscamos sus medidas, calculamos la talla y te confirmamos el precio al responder a tu
-                  solicitud. Mientras, te mostramos el precio de la talla más pequeña a la más grande.
-                </p>
-                <p className="nota-pequena">
-                  <button className="enlace" type="button" onClick={() => setManual(false)}>
-                    Volver al buscador
-                  </button>
-                </p>
+                <div className="campo">
+                  <label htmlFor="coche-anio">Año</label>
+                  <select id="coche-anio" value={coche.anio} onChange={(e) => cambiar('anio', e.target.value)}>
+                    <option value="">Año</option>
+                    {ANIOS.map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
+
+              <p className="nota-pequena" id="coche-ayuda">
+                Escribe solo el modelo, sin versión ni motor: «León», no «León FR 1.5 TSI».
+              </p>
+
+              {apiMedidas !== 'no' ? (
+                <div className="coche-buscar">
+                  <button className="btn btn--linea" type="button" disabled={!puedeBuscar} onClick={buscarMedidas}>
+                    {busqueda.estado === 'buscando' ? 'Buscando medidas…' : 'Buscar medidas'}
+                  </button>
+                  {busqueda.estado === 'inactiva' && (
+                    <span className="coche-buscar__nota">
+                      Para el precio exacto de tu coche. Si prefieres no esperar, sigue: calculamos nosotros la talla.
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <p className="nota-pequena">
+                  Con la marca, el modelo y el año calculamos nosotros la talla y te confirmamos el precio al responder a
+                  tu solicitud.
+                </p>
+              )}
+
+              <EstadoBusqueda
+                busqueda={busqueda}
+                coche={coche}
+                versionId={versionId}
+                setVersionId={setVersionId}
+                reintentar={buscarMedidas}
+              />
             </fieldset>
 
             {/* Paso 2: servicio */}
@@ -843,7 +894,7 @@ export default function Calculadora() {
                 <li className="is-meta">
                   <span>Coche</span>
                   <span>
-                    {talla ? `${seleccion.coche?.nombre ?? ''} · Talla ${talla.id}` : `${modeloEscrito} · talla por confirmar`}
+                    {nombreCoche} · {talla ? `Talla ${talla.id}` : 'talla por confirmar'}
                   </span>
                 </li>
               )}

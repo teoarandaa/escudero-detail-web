@@ -1,9 +1,10 @@
 /**
- * Interpretación de las respuestas del actor de cars-data.com en Apify.
+ * Interpretación de la salida del actor "Car Data Scraper" (auto-data.net).
  *
- * El formato exacto de la salida puede variar entre versiones del actor, así
- * que todo se lee de forma tolerante: varios nombres posibles por campo,
- * valores con o sin unidad y comprobación de rangos razonables.
+ * El actor devuelve una fila por motorización. Para la calculadora solo
+ * importan las medidas de la carrocería, que son las mismas en todas las
+ * motorizaciones de una generación, así que las filas se agrupan en
+ * «versiones»: generación + carrocería (p. ej. «Leon IV Sportstourer»).
  */
 
 type Objeto = Record<string, any>;
@@ -11,29 +12,22 @@ type Objeto = Record<string, any>;
 export type Dimension = 'largo' | 'ancho' | 'alto';
 export type Medidas = Record<Dimension, number>;
 
-export interface Resultado {
-  id: string;
-  nombre: string;
-  marca: string;
-  modelo: string;
+/** Fila del actor reducida a lo que usa la web. */
+export interface Fila extends Medidas {
   generacion: string;
   carroceria: string;
   desde: number | null;
   hasta: number | null;
 }
 
-export interface ResultadoVisible {
+/** Versión que se ofrece al cliente para elegir. */
+export interface Version extends Medidas {
   id: string;
   nombre: string;
-  anios: string;
   carroceria: string;
-}
-
-export interface ModeloLocal {
-  marca: string;
-  modelo: string;
-  desde?: number | null;
-  hasta?: number | null;
+  anios: string;
+  /** Motorizaciones encontradas de esta versión. */
+  variantes: number;
 }
 
 export const normalizar = (s: unknown) =>
@@ -47,27 +41,14 @@ export const slug = (s: unknown) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
-export const tokens = (s: unknown) =>
-  normalizar(s)
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .split(' ')
-    .filter(Boolean);
-
-/** Primer valor no vacío entre varias claves posibles. */
-export function campo(obj: unknown, claves: string[]): any {
-  if (!obj || typeof obj !== 'object') return undefined;
-  for (const k of claves) {
-    const v = (obj as Objeto)[k];
-    if (v !== undefined && v !== null && v !== '') return v;
-  }
-  return undefined;
-}
-
-export const entero = (v: unknown): number | null => {
-  const n = parseInt(String(v), 10);
-  return Number.isFinite(n) ? n : null;
-};
+/** Quita acentos y signos raros sin cambiar mayúsculas: «León» → «Leon». */
+export const limpiarTexto = (s: unknown) =>
+  String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}&+\-. ]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 export const textoAnios = (desde: number | null | undefined, hasta: number | null | undefined) =>
   desde ? `${desde}–${hasta ?? ''}` : '';
@@ -76,279 +57,214 @@ export const textoAnios = (desde: number | null | undefined, hasta: number | nul
 /* Medidas                                                             */
 /* ------------------------------------------------------------------ */
 
-/** Rangos válidos en milímetros (los mismos que acepta la calculadora). */
+/** Rangos válidos en milímetros (fuera de ellos el dato se descarta). */
 export const RANGOS_MM: Record<Dimension, [number, number]> = {
   largo: [2000, 7500],
   ancho: [1200, 2600],
   alto: [1000, 3300],
 };
 
-const CLAVES: Record<Dimension, string[]> = {
-  largo: ['length_mm', 'length', 'overall_length_mm', 'body_length_mm', 'length_cm'],
-  // Ancho de carrocería, sin retrovisores (es el que usa la fórmula).
-  ancho: ['width_mm', 'width', 'body_width_mm', 'width_excl_mirrors_mm', 'width_without_mirrors_mm', 'width_cm'],
-  alto: ['height_mm', 'height', 'overall_height_mm', 'body_height_mm', 'height_cm'],
+const PLANO: Record<Dimension, string> = { largo: 'lengthMm', ancho: 'widthMm', alto: 'heightMm' };
+const ANIDADO: Record<Dimension, string> = { largo: 'length_mm', ancho: 'width_mm', alto: 'height_mm' };
+
+function mm(valor: unknown, [min, max]: [number, number]): number | null {
+  const v = valor && typeof valor === 'object' ? (valor as Objeto).value : valor;
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
+  if (!Number.isFinite(n)) return null;
+  const r = Math.round(n);
+  return r >= min && r <= max ? r : null;
+}
+
+const entero = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : parseInt(String(v ?? ''), 10);
+  return Number.isInteger(n) && n > 1900 && n < 2200 ? n : null;
 };
 
-const PATRONES: Record<Dimension, RegExp> = {
-  largo: /^(overall_|body_|exterior_)?length(_mm|_cm|_m)?$/,
-  ancho: /^(overall_|body_|exterior_)?width(_(excl|excluding|without|no)_mirrors)?(_mm|_cm|_m)?$/,
-  alto: /^(overall_|body_|exterior_)?height(_mm|_cm|_m)?$/,
-};
-
-/** Convierte un valor de especificación a milímetros, dentro de un rango. */
-export function aMilimetros(valor: unknown, [min, max]: [number, number], claveUnidad = ''): number | null {
-  let v: any = valor;
-  let unidad: any = null;
-  if (v && typeof v === 'object') {
-    unidad = campo(v, ['u', 'unit', 'unidad']);
-    v = campo(v, ['v', 'value', 'valor', 'raw']);
+/** Convierte una fila del actor; null si es una fila de error o le faltan medidas. */
+export function leerFila(fila: unknown): Fila | null {
+  if (!fila || typeof fila !== 'object') return null;
+  const f = fila as Objeto;
+  if (f._error) return null;
+  const medidas = {} as Medidas;
+  for (const dim of Object.keys(PLANO) as Dimension[]) {
+    const v = mm(f[PLANO[dim]], RANGOS_MM[dim]) ?? mm(f.dimensions?.[ANIDADO[dim]], RANGOS_MM[dim]);
+    if (v === null) return null;
+    medidas[dim] = v;
   }
-  if (v == null || typeof v === 'boolean') return null;
-
-  const texto = String(v).trim();
-  const num = texto.match(/\d[\d.,\s]*/);
-  if (!num || num.index == null) return null;
-  const crudo = num[0].replace(/\s/g, '').replace(/[.,]$/, '');
-  const resto = texto
-    .slice(num.index + num[0].length)
-    .trim()
-    .toLowerCase();
-  const u = String(unidad ?? resto ?? '').toLowerCase() || claveUnidad;
-
-  // "4.368" puede ser 4,368 m o 4368 mm con separador de miles: probamos ambas.
-  const candidatos = [
-    parseFloat(crudo.replace(/,/g, '')),
-    parseFloat(crudo.replace(/\./g, '').replace(',', '.')),
-  ].filter(Number.isFinite);
-
-  const factores = /^mm/.test(u)
-    ? [1]
-    : /^cm/.test(u)
-      ? [10]
-      : /^m\b|^m$|^met/.test(u)
-        ? [1000]
-        : [1, 10, 1000]; // sin unidad: lo que encaje en el rango
-
-  for (const c of candidatos) {
-    for (const f of factores) {
-      const mm = Math.round(c * f);
-      if (mm >= min && mm <= max) return mm;
-    }
-  }
-  return null;
-}
-
-/** Convierte specs en array ([{key, value, unit}]) a objeto. */
-function specsComoObjeto(specs: unknown): Objeto {
-  if (!specs) return {};
-  if (Array.isArray(specs)) {
-    const obj: Objeto = {};
-    for (const s of specs) {
-      const k = campo(s, ['key', 'spec_key', 'specKey', 'name', 'id']);
-      if (k) obj[k] = s;
-    }
-    return obj;
-  }
-  return typeof specs === 'object' ? (specs as Objeto) : {};
-}
-
-/**
- * Saca largo, ancho y alto (mm) de un elemento de get_specs.
- * Devuelve null si falta alguna medida o no es razonable.
- */
-export function extraerMedidas(item: unknown): Medidas | null {
-  if (!item || typeof item !== 'object') return null;
-  const it = item as Objeto;
-  const fuentes = [specsComoObjeto(it.specs), specsComoObjeto(it.data?.specs), it, it.data ?? {}];
-  const resultado: Partial<Medidas> = {};
-  for (const dim of Object.keys(CLAVES) as Dimension[]) {
-    let mm: number | null = null;
-    for (const fuente of fuentes) {
-      const claves = [...CLAVES[dim], ...Object.keys(fuente).filter((k) => PATRONES[dim].test(k.toLowerCase()))];
-      for (const k of claves) {
-        if (!(k in fuente)) continue;
-        const unidadClave = /_cm$/.test(k) ? 'cm' : /_mm$/.test(k) ? 'mm' : /_m$/.test(k) ? 'm' : '';
-        mm = aMilimetros(fuente[k], RANGOS_MM[dim], unidadClave);
-        if (mm != null) break;
-      }
-      if (mm != null) break;
-    }
-    if (mm == null) return null;
-    resultado[dim] = mm;
-  }
-  return resultado as Medidas;
-}
-
-/* ------------------------------------------------------------------ */
-/* Resultados de búsqueda                                              */
-/* ------------------------------------------------------------------ */
-
-const CARROCERIAS: [RegExp, string][] = [
-  [/hatch/i, 'Compacto'],
-  [/estate|wagon|break|tourer|touring|avant|kombi|variant|sw\b/i, 'Familiar'],
-  [/sedan|saloon|berline|limousine/i, 'Berlina'],
-  [/suv|crossover|off.?road/i, 'SUV'],
-  [/mpv|monovol|people/i, 'Monovolumen'],
-  [/coup/i, 'Coupé'],
-  [/cabrio|convertible|roadster|spider|spyder/i, 'Descapotable'],
-  [/pick.?up/i, 'Pick-up'],
-  [/van|bus|combi/i, 'Furgoneta'],
-];
-
-export const carroceriaEs = (texto: unknown) => {
-  if (!texto) return '';
-  const t = String(texto);
-  return CARROCERIAS.find(([re]) => re.test(t))?.[1] ?? t;
-};
-
-/** Quita la motorización del nombre: "Seat Leon 1.5 TSI 130 FR" → "Seat Leon". */
-export function nombreSinMotor(nombre: string) {
-  const corte = nombre.search(
-    /\s(\d{1,3}[.,]\d+\b|\d{2,4}\s?(hp|pk|ps|cv|kw)\b|\d+\s?kwh\b|(e-?)?tsi\b|tdi\b|tfsi\b|hdi\b|dci\b|bluehdi|puretech|ecoboost|electric\b|hybrid\b|phev\b|mhev\b)/i,
-  );
-  return (corte > 3 ? nombre.slice(0, corte) : nombre).trim();
-}
-
-/** Resume un resultado de "search" a lo que necesita la web. */
-export function resumirResultado(r: unknown): Resultado | null {
-  if (!r || typeof r !== 'object' || (r as Objeto).error) return null;
-  const id = campo(r, ['variant_id', 'variantId', 'id']);
-  const nombre = String(campo(r, ['display_name', 'displayName', 'name', 'title']) ?? '').trim();
-  if (id == null || !nombre) return null;
+  const generacion = String(f.generation ?? f.model ?? '').trim();
+  if (!generacion) return null;
   return {
-    id: String(id),
-    nombre,
-    marca: String(campo(r, ['brand', 'brand_name', 'brandName', 'brand_slug', 'brandSlug']) ?? ''),
-    modelo: String(campo(r, ['model', 'model_name', 'modelName', 'model_slug', 'modelSlug']) ?? ''),
-    generacion: String(campo(r, ['generation_id', 'generationId', 'generation']) ?? ''),
-    carroceria: String(campo(r, ['body_type_en', 'body_type', 'bodyType', 'body']) ?? ''),
-    desde: entero(campo(r, ['year_from', 'yearFrom', 'year_start', 'yearStart'])),
-    hasta: entero(campo(r, ['year_to', 'yearTo', 'year_end', 'yearEnd'])),
+    generacion,
+    carroceria: String(f.bodyType ?? '').trim(),
+    desde: entero(f.yearStart),
+    hasta: entero(f.yearEnd),
+    ...medidas,
   };
 }
 
-/** Lista para mostrar: una entrada por generación y carrocería. */
-export function agruparParaMostrar(resultados: Resultado[], max = 12): ResultadoVisible[] {
-  const vistos = new Set<string>();
-  const lista: ResultadoVisible[] = [];
-  for (const r of resultados) {
-    const base = nombreSinMotor(r.nombre);
-    const clave = r.generacion
-      ? `${r.generacion}|${r.carroceria}`
-      : `${normalizar(base)}|${r.desde}|${r.hasta}|${r.carroceria}`;
-    if (vistos.has(clave)) continue;
-    vistos.add(clave);
-    lista.push({
-      id: r.id,
-      nombre: base,
-      anios: textoAnios(r.desde, r.hasta),
-      carroceria: carroceriaEs(r.carroceria),
-    });
-    if (lista.length >= max) break;
+/** Código de error de las filas de error del actor (TARGET_NOT_FOUND…). */
+export function erroresDe(filas: unknown[]): string[] {
+  return filas
+    .filter((f): f is Objeto => Boolean(f && typeof f === 'object' && (f as Objeto)._error))
+    .map((f) => String(f.error || 'DESCONOCIDO'));
+}
+
+const CARROCERIAS: [RegExp, string][] = [
+  [/station wagon|estate|wagon|touring|break/i, 'Familiar'],
+  // «Compacto» se confundiría con el nombre de la talla M
+  [/hatchback/i, 'Hatchback'],
+  [/liftback|fastback/i, 'Liftback'],
+  [/sedan|saloon|limousine/i, 'Berlina'],
+  [/suv|crossover/i, 'SUV'],
+  [/off-road|off road/i, 'Todoterreno'],
+  [/coupe cabriolet|cabrio|convertible/i, 'Descapotable'],
+  [/roadster|spider|spyder/i, 'Roadster'],
+  [/coupe/i, 'Coupé'],
+  [/minivan|mpv|monospace/i, 'Monovolumen'],
+  [/pick-?up/i, 'Pick-up'],
+  [/van|minibus|combi|kombi/i, 'Furgoneta'],
+  [/quadricycle/i, 'Cuadriciclo'],
+];
+
+export const carroceriaEs = (texto: string) => {
+  for (const [re, es] of CARROCERIAS) if (re.test(texto)) return es;
+  return texto;
+};
+
+function mediana(valores: number[]) {
+  const v = [...valores].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2);
+}
+
+/** ¿La fila se fabricaba ese año? (sin año de fin = se sigue fabricando). */
+export const cubreAnio = (f: Pick<Fila, 'desde' | 'hasta'>, anio: number) =>
+  (f.desde === null || f.desde <= anio) && (f.hasta === null || f.hasta >= anio);
+
+/**
+ * Agrupa las filas en versiones (generación + carrocería) con la mediana de
+ * sus medidas. Con año, solo las que se fabricaban ese año.
+ */
+export function agruparVersiones(filas: Fila[], anio?: number | null): Version[] {
+  const grupos = new Map<string, Fila[]>();
+  for (const f of filas) {
+    if (anio && !cubreAnio(f, anio)) continue;
+    const clave = `${f.generacion}|${f.carroceria}`;
+    const g = grupos.get(clave);
+    if (g) g.push(f);
+    else grupos.set(clave, [f]);
   }
-  return lista;
+  const versiones = [...grupos.values()].map((g) => {
+    const desdes = g.map((f) => f.desde).filter((d): d is number => d !== null);
+    const desde = desdes.length ? Math.min(...desdes) : null;
+    const hasta = g.some((f) => f.hasta === null) ? null : Math.max(...g.map((f) => f.hasta as number));
+    return {
+      id: slug(`${g[0].generacion}-${g[0].carroceria}`),
+      nombre: g[0].generacion,
+      carroceria: carroceriaEs(g[0].carroceria),
+      anios: textoAnios(desde, hasta),
+      largo: mediana(g.map((f) => f.largo)),
+      ancho: mediana(g.map((f) => f.ancho)),
+      alto: mediana(g.map((f) => f.alto)),
+      variantes: g.length,
+      desde: desde ?? 0,
+    };
+  });
+  versiones.sort((a, b) => b.desde - a.desde || a.nombre.localeCompare(b.nombre) || a.carroceria.localeCompare(b.carroceria));
+  return versiones.map(({ desde: _desde, ...v }) => v);
+}
+
+/** Une filas nuevas con las guardadas, sin repetir. */
+export function unirFilas(guardadas: Fila[], nuevas: Fila[]): Fila[] {
+  const vistas = new Set<string>();
+  const res: Fila[] = [];
+  for (const f of [...guardadas, ...nuevas]) {
+    const k = [f.generacion, f.carroceria, f.desde, f.hasta, f.largo, f.ancho, f.alto].join('|');
+    if (vistas.has(k)) continue;
+    vistas.add(k);
+    res.push(f);
+  }
+  return res;
 }
 
 /* ------------------------------------------------------------------ */
-/* Del modelo de la lista local a una versión de cars-data.com         */
+/* Marca y modelo                                                      */
 /* ------------------------------------------------------------------ */
 
-// Palabras de carrocería → tipo. Suman si coinciden, pero no son obligatorias
-// ("León ST" en la lista local es "Leon Sportstourer" en cars-data.com).
-const TIPO_CARROCERIA: Record<string, string> = {
-  sw: 'familiar',
-  st: 'familiar',
-  estate: 'familiar',
-  variant: 'familiar',
-  tourer: 'familiar',
-  sportstourer: 'familiar',
-  sports: 'familiar',
-  touring: 'familiar',
-  avant: 'familiar',
-  kombi: 'familiar',
-  break: 'familiar',
-  wagon: 'familiar',
-  sportswagon: 'familiar',
-  combi: 'familiar',
-  shooting: 'familiar',
-  brake: 'familiar',
-  sportback: 'sportback',
-  gran: 'gran',
-  grand: 'gran',
-  coupe: 'coupe',
-  cabrio: 'descapotable',
-  cabriolet: 'descapotable',
-  convertible: 'descapotable',
-  roadster: 'descapotable',
-  van: 'furgoneta',
+/** Formas habituales de escribir algunas marcas. */
+const ALIAS_MARCA: Record<string, string> = {
+  vw: 'Volkswagen',
+  volkswagen: 'Volkswagen',
+  mercedes: 'Mercedes-Benz',
+  'mercedes-amg': 'Mercedes-Benz',
+  merche: 'Mercedes-Benz',
+  benz: 'Mercedes-Benz',
+  alfa: 'Alfa Romeo',
+  'range-rover': 'Land Rover',
+  landrover: 'Land Rover',
+  'ds-automobiles': 'DS',
+  citroen: 'Citroen',
+  'rolls-royce': 'Rolls-Royce',
+  ssangyong: 'SsangYong',
+  kgm: 'SsangYong',
 };
-const TIPO_POR_CARROCERIA_ES: Record<string, string> = {
-  Familiar: 'familiar',
-  Coupé: 'coupe',
-  Descapotable: 'descapotable',
-  Furgoneta: 'furgoneta',
-};
-const esPalabraCarroceria = (t: string) => t in TIPO_CARROCERIA;
 
-const primeraAlternativa = (s: unknown) => String(s ?? '').split('/')[0].trim();
-
-/** Nombres españoles → los que usa cars-data.com en inglés. */
-export function traducirModelo(modelo: string) {
-  return primeraAlternativa(modelo)
-    .replace(/^clase\s+([a-z]{1,3})\b/i, '$1-Class')
-    .replace(/^serie\s+(\d)\b/i, '$1 Series');
+/**
+ * Marca escrita por el cliente → marca tal como la conoce el actor.
+ * null si no está en su lista.
+ */
+export function marcaCanonica(texto: string, marcas: string[]): string | null {
+  const s = slug(texto);
+  if (!s) return null;
+  const porSlug = new Map(marcas.map((m) => [slug(m), m]));
+  const exacta = porSlug.get(s);
+  if (exacta) return exacta;
+  const alias = ALIAS_MARCA[s];
+  if (alias) return porSlug.get(slug(alias)) ?? null;
+  const sinGuion = s.replace(/-/g, '');
+  for (const [k, m] of porSlug) if (k.replace(/-/g, '') === sinGuion) return m;
+  // Principio inequívoco: «merce» → Mercedes-Benz
+  const empiezan = marcas.filter((m) => slug(m).startsWith(s));
+  return s.length >= 3 && empiezan.length === 1 ? empiezan[0] : null;
 }
 
-/** Texto de búsqueda para un modelo de la lista local. */
-export function consultaParaModelo(marca: string, modelo: string) {
-  return tokens(`${primeraAlternativa(marca)} ${traducirModelo(modelo)}`).join(' ');
+/** Quita la marca si el cliente la repite en el modelo: «Seat Leon» → «Leon». */
+function sinMarca(modelo: string, marca: string) {
+  const m = normalizar(marca);
+  const t = normalizar(modelo);
+  if (t.startsWith(`${m} `)) return modelo.slice(marca.length).trim();
+  return modelo;
 }
 
 /**
- * Elige la versión de cars-data.com que corresponde a un modelo local.
- * Exige marca, el nombre del modelo y que los años se solapen; si no hay
- * una coincidencia clara devuelve null (mejor medidas aproximadas que
- * medidas de otro coche).
+ * Nombres de modelo a probar, de más a menos concreto. auto-data.net usa los
+ * nombres en inglés y sin versión: «Serie 3 Touring» → «3 Series Touring»,
+ * «3 Series»; «Clase A 180» → «A-class 180», «A-class»; «León ST» → «Leon ST», «Leon».
  */
-export function elegirVariante(resultados: Resultado[], { marca, modelo, desde, hasta }: ModeloLocal) {
-  const marcas = String(marca ?? '')
-    .split('/')
-    .map((m) => tokens(m))
-    .filter((t) => t.length);
-  const tModelo = tokens(traducirModelo(modelo));
-  const nucleo = tModelo.filter((t) => !esPalabraCarroceria(t));
-  const tiposLocal = new Set(tModelo.filter(esPalabraCarroceria).map((t) => TIPO_CARROCERIA[t]));
-  if (!marcas.length || !nucleo.length) return null;
-
-  const anioActual = new Date().getFullYear();
-  const ld = desde ?? null;
-  const lh = hasta ?? anioActual;
-
-  let mejor: { r: Resultado; puntos: number } | null = null;
-  for (const r of resultados) {
-    const lista = tokens(`${r.marca} ${r.modelo} ${r.nombre}`);
-    const tr = new Set(lista);
-    if (!marcas.some((m) => m.every((t) => tr.has(t)))) continue;
-    if (!nucleo.every((t) => tr.has(t))) continue;
-
-    const tiposResultado = new Set(lista.filter(esPalabraCarroceria).map((t) => TIPO_CARROCERIA[t]));
-    const tipoEs = TIPO_POR_CARROCERIA_ES[carroceriaEs(r.carroceria)];
-    if (tipoEs) tiposResultado.add(tipoEs);
-
-    let puntos = 10;
-    for (const tipo of tiposLocal) puntos += tiposResultado.has(tipo) ? 4 : -2;
-    // Si el modelo local no indica carrocería, preferimos la versión "normal".
-    if (!tiposLocal.size) puntos -= tiposResultado.size * 2;
-
-    if (ld != null) {
-      if (r.desde == null) continue;
-      const rh = r.hasta ?? anioActual;
-      const solape = Math.min(lh, rh) - Math.max(ld, r.desde);
-      if (solape < 0) continue;
-      puntos += Math.min(solape, 6) - Math.abs(r.desde - ld) * 2;
-    }
-    if (!mejor || puntos > mejor.puntos) mejor = { r, puntos };
+export function candidatosModelo(modelo: string, marca = '', max = 3): string[] {
+  const base = limpiarTexto(sinMarca(modelo, marca));
+  if (!base) return [];
+  const formas: string[] = [];
+  const serie = base.match(/^serie\s+(\d)\b\s*(.*)$/i);
+  const clase = base.match(/^clase\s+([a-z]{1,3})\b\s*(.*)$/i);
+  if (serie) formas.push(`${serie[1]} Series ${serie[2]}`.trim());
+  if (clase) {
+    const x = clase[1].toUpperCase();
+    formas.push(`${x}-class ${clase[2]}`.trim(), `${x} ${clase[2]}`.trim());
   }
-  return mejor?.r ?? null;
+  const traducido = formas.length > 0;
+  formas.push(base);
+  const lista: string[] = [];
+  for (const f of formas) {
+    const palabras = f.split(' ');
+    // El nombre en español («Serie 3») se prueba entero, sin recortar
+    const minimo = traducido && f === base ? palabras.length : 1;
+    for (let n = palabras.length; n >= minimo; n--) {
+      const c = palabras.slice(0, n).join(' ');
+      // Al recortar, no quedarse en una letra o un número sueltos («3», «A»)
+      if (n < palabras.length && (c.length < 2 || /^\d+$/.test(c))) continue;
+      if (!lista.some((l) => normalizar(l) === normalizar(c))) lista.push(c);
+    }
+  }
+  return lista.slice(0, max);
 }

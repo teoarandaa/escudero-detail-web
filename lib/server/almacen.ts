@@ -11,6 +11,7 @@ export interface Almacen {
   get<T = any>(clave: string): Promise<T | null>;
   set(clave: string, valor: unknown, ttlSeg?: number): Promise<void>;
   incr(clave: string, ttlSeg: number): Promise<number>;
+  borrar(clave: string): Promise<void>;
   cerrar(): Promise<void>;
 }
 
@@ -54,6 +55,9 @@ export function crearAlmacenMemoria({ maxEntradas = 5000 } = {}): Almacen {
       const n = (vivo(e) ? e.v : 0) + 1;
       guardar(k, { v: n, caduca: vivo(e) ? e.caduca : Date.now() + ttlSeg * 1000 });
       return n;
+    },
+    async borrar(k) {
+      datos.delete(k);
     },
     async cerrar() {},
   };
@@ -106,6 +110,9 @@ export async function crearAlmacenRedis(
       if (n === 1) await cliente.expire(k, ttlSeg);
       return n;
     },
+    async borrar(k) {
+      await cliente.del(k);
+    },
     async cerrar() {
       await cliente.quit().catch(() => {});
     },
@@ -120,7 +127,7 @@ export function almacenTolerante(principal: Almacen, { log = console as Log } = 
   if (principal.tipo === 'memoria') return principal;
   const respaldo = crearAlmacenMemoria();
   const usar =
-    <K extends 'get' | 'set' | 'incr'>(op: K) =>
+    <K extends 'get' | 'set' | 'incr' | 'borrar'>(op: K) =>
     async (...args: Parameters<Almacen[K]>) => {
       try {
         return await (principal[op] as (...a: unknown[]) => Promise<unknown>)(...args);
@@ -134,6 +141,7 @@ export function almacenTolerante(principal: Almacen, { log = console as Log } = 
     get: usar('get') as Almacen['get'],
     set: usar('set') as Almacen['set'],
     incr: usar('incr') as Almacen['incr'],
+    borrar: usar('borrar') as Almacen['borrar'],
     cerrar: () => principal.cerrar(),
   };
 }

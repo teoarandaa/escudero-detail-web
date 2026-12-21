@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { buscarCoches } from '@/lib/catalogo';
-import { COCHES } from '@/lib/datos/coches';
 import { NIVELES, NIVELES_WEB, PRECIOS, TALLAS, type Extra, type Zona } from '@/lib/datos/precios';
 import {
   calcularPresupuesto,
@@ -135,42 +133,15 @@ test('tabla de precios completa (4 niveles × 4 tallas, números positivos)', ()
   }
 });
 
-test('base de coches: datos válidos y sin duplicados', () => {
-  assert.ok(COCHES.length > 300, `hay ${COCHES.length} coches`);
-  const vistos = new Set();
-  for (const c of COCHES) {
-    const [marca, modelo, anos, l, a, h] = c;
-    const clave = `${marca}|${modelo}|${anos}`;
-    assert.ok(!vistos.has(clave), `duplicado: ${clave}`);
-    vistos.add(clave);
-    assert.ok(l > 2300 && l < 6500, `largo raro: ${clave}`);
-    assert.ok(a > 1300 && a < 2200, `ancho raro: ${clave}`);
-    assert.ok(h > 1150 && h < 2900, `alto raro: ${clave}`);
-  }
-});
-
-test('modelos de referencia caen en la talla esperada', () => {
-  const buscar = (marca: string, modelo: string, anos: string) => COCHES.find((c) => c[0] === marca && c[1] === modelo && c[2] === anos);
-  const casos: [string, string, string, string][] = [
-    ['Fiat', '500e (eléctrico)', '2020–', 'S'],
-    ['Seat', 'Ibiza', '2017–', 'S'],
-    ['Volkswagen', 'Golf', '2019–', 'M'],
-    ['BMW', 'Serie 3', '2019–', 'M'],
-    ['Volkswagen', 'Passat Variant', '2014–2023', 'L'],
-    ['BMW', 'X5', '2018–', 'XL'],
+test('coches medidos en auto-data.net caen en la talla esperada', () => {
+  // Medidas reales devueltas por el actor de Apify (mm, ancho sin retrovisores)
+  const casos: [string, number, number, number, string][] = [
+    ['Seat Ibiza V', 4059, 1780, 1444, 'S'],
+    ['Volkswagen Golf VIII', 4284, 1789, 1456, 'M'],
+    ['Seat Leon IV Sportstourer', 4642, 1799, 1448, 'M'],
+    ['BMW 3 Series Sedan Long (G28)', 4829, 1827, 1463, 'L'],
   ];
-  for (const [marca, modelo, anos, talla] of casos) {
-    const c = buscar(marca, modelo, anos);
-    assert.ok(c, `${marca} ${modelo} no está`);
-    assert.equal(clasificarMedidasMm(c[3], c[4], c[5]).talla.id, talla, `${marca} ${modelo}`);
+  for (const [nombre, l, a, h, talla] of casos) {
+    assert.equal(clasificarMedidasMm(l, a, h).talla.id, talla, nombre);
   }
-});
-
-test('buscador de la lista rápida: acentos, signos y orden', () => {
-  assert.equal(buscarCoches('seat leon')[0].nombre, 'Seat León');
-  assert.ok(buscarCoches('chr').some((c) => c.modelo === 'C-HR'), 'C-HR sin guion');
-  assert.ok(buscarCoches('c-hr').some((c) => c.modelo === 'C-HR'), 'C-HR con guion');
-  assert.equal(buscarCoches('golf')[0].marca, 'Volkswagen');
-  assert.deepEqual(buscarCoches(''), []);
-  assert.deepEqual(buscarCoches('zzzz'), []);
 });

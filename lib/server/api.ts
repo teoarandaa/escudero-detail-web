@@ -6,7 +6,7 @@ import { crearClienteApify, ErrorProveedor } from './apify';
 import { ErrorParametros } from './errores';
 import { crearServicioReservas, type ServicioReservas } from './reservas';
 import { crearClienteResend } from './resend';
-import { crearServicio, ErrorLimite, ErrorNoEncontrado, type Servicio } from './servicio';
+import { crearServicio, ErrorLimite, type Servicio } from './servicio';
 
 export { ErrorParametros };
 
@@ -55,20 +55,24 @@ function almacen(): Promise<Almacen> {
 }
 
 async function crearServicioDesdeEntorno(): Promise<Servicio> {
+  const timeoutSeg = numero(env.APIFY_TIMEOUT_SEG, 240);
   const apify = crearClienteApify({
-    token: env.APIFY_TOKEN || '',
+    token: env.APIFY_TOKEN?.trim() || '',
     actor: env.APIFY_ACTOR || undefined,
     baseUrl: env.APIFY_API_URL || undefined,
-    locale: env.APIFY_LOCALE || 'en',
-    timeoutMs: numero(env.APIFY_TIMEOUT_SEG, 60) * 1000,
+    timeoutSeg,
+    memoriaMb: numero(env.APIFY_MEMORIA_MB, 1024),
+    maxCargoUsd: numero(env.APIFY_MAX_USD_BUSQUEDA, 0.15),
   });
-  if (!apify.configurado) log.warn('Sin APIFY_TOKEN: la calculadora usará solo las medidas aproximadas.');
+  if (!apify.configurado) log.warn('Sin APIFY_TOKEN: la calculadora no podrá buscar medidas (la talla se calcula a mano).');
   return crearServicio({
     apify,
     almacen: await almacen(),
-    limitePorIpHora: numero(env.LIMITE_POR_IP_HORA, 20),
-    limitePorDia: numero(env.LIMITE_POR_DIA, 150),
-    limiteBusqueda: numero(env.APIFY_LIMITE_BUSQUEDA, 25),
+    limitePorIpHora: numero(env.LIMITE_POR_IP_HORA, 5),
+    limitePorDia: numero(env.LIMITE_POR_DIA, 15),
+    limitePorMes: numero(env.LIMITE_POR_MES, 60),
+    maxFilas: numero(env.APIFY_MAX_FILAS, 20),
+    timeoutSeg,
     log,
   });
 }
@@ -86,7 +90,7 @@ export function fijarServicio(s: Servicio | undefined) {
   g.__escuderoApi = s ? Promise.resolve(s) : undefined;
 }
 
-export const medidasActivas = () => Boolean(env.APIFY_TOKEN);
+export const medidasActivas = () => Boolean(env.APIFY_TOKEN?.trim());
 
 /* ------------------------------------------------------------------ */
 /* Reservas (Resend)                                                   */
@@ -138,10 +142,11 @@ export function texto(valor: string | null, { min = 1, max = 60, nombre }: { min
   return v;
 }
 
-export function anio(valor: string | null, nombre: string) {
-  if (valor === null || valor === '') return null;
+export function anio(valor: unknown, nombre: string) {
   const n = Number(valor);
-  if (!Number.isInteger(n) || n < 1950 || n > 2100) throw new ErrorParametros(`Parámetro "${nombre}" no válido`);
+  if (valor === null || valor === '' || !Number.isInteger(n) || n < 1950 || n > new Date().getFullYear() + 1) {
+    throw new ErrorParametros(`Parámetro "${nombre}" no válido`);
+  }
   return n;
 }
 
@@ -172,13 +177,12 @@ export function json(datos: unknown, estado = 200, cache = 'no-store') {
 }
 
 /** Ejecuta la consulta y traduce los errores a códigos HTTP. */
-export async function responder(fn: (servicio: Servicio) => Promise<unknown>) {
+export async function responder(fn: (servicio: Servicio) => Promise<unknown>, cache = 'no-store') {
   try {
-    return json(await fn(await servicio()), 200, 'public, max-age=86400');
+    return json(await fn(await servicio()), 200, cache);
   } catch (e) {
     if (e instanceof ErrorParametros) return json({ error: 'parametros', detalle: e.message }, 400);
-    if (e instanceof ErrorNoEncontrado) return json({ error: e.codigo }, 404);
-    if (e instanceof ErrorLimite) return json({ error: 'limite' }, 429);
+    if (e instanceof ErrorLimite) return json({ error: 'limite', tipo: e.tipo }, 429);
     if (e instanceof ErrorProveedor) {
       if (e.estado === 503) return json({ error: 'no-configurado' }, 503);
       log.warn(`[api] ${e.message}`);

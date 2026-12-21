@@ -51,8 +51,9 @@ export default function Privacidad() {
             localidad del servicio, datos del vehículo y los comentarios que nos envíes.
           </p>
           <p>
-            Cuando buscas tu coche en la calculadora, el servidor lleva durante una hora un contador de búsquedas
-            asociado a tu dirección IP, solo para evitar abusos. Las búsquedas de modelos no incluyen datos personales.
+            Cuando buscas las medidas de tu coche en la calculadora, el servidor lleva durante una hora un contador de
+            búsquedas asociado a tu dirección IP, solo para evitar abusos. La marca, el modelo y el año se consultan en
+            auto-data.net a través de Apify (apify.com) y no incluyen datos personales.
           </p>
 
           <h2>Para qué los usamos</h2>

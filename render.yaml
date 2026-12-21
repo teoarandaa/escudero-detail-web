@@ -20,7 +20,7 @@ services:
         - README.md
         - tests/**
     envVars:
-      # Token de la cuenta de Apify (medidas oficiales). Render lo pide al crear el Blueprint.
+      # Token de la cuenta de Apify (búsqueda de medidas en auto-data.net). Render lo pide al crear el Blueprint.
       - key: APIFY_TOKEN
         sync: false
       # Clave de Resend para enviar las reservas por correo (README → "Reservas por correo").
@@ -34,11 +34,14 @@ services:
         sync: false
       - key: DRIVE_API_KEY
         sync: false
-      # Topes de gasto: llamadas a Apify por IP y hora, y en total por día.
+      # Topes de gasto: búsquedas nuevas en Apify por IP y hora, por día y por mes
+      # (cada búsqueda cuesta como mucho unos 0,10 $; README → "Medidas").
       - key: LIMITE_POR_IP_HORA
-        value: "20"
+        value: "5"
       - key: LIMITE_POR_DIA
-        value: "150"
+        value: "15"
+      - key: LIMITE_POR_MES
+        value: "60"
       - key: NEXT_TELEMETRY_DISABLED
         value: "1"
       - key: REDIS_URL

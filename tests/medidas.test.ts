@@ -3,226 +3,355 @@ import { NextRequest } from 'next/server';
 import { afterEach, test } from 'vitest';
 
 import { GET as rutaNoEncontrada } from '@/app/api/[...resto]/route';
-import { GET as rutaBuscar } from '@/app/api/coches/buscar/route';
-import { GET as rutaMedidasId } from '@/app/api/coches/medidas/[id]/route';
-import { GET as rutaMedidas } from '@/app/api/coches/medidas/route';
+import { GET as rutaConsultar, POST as rutaBuscar } from '@/app/api/coches/buscar/route';
+import { GET as rutaMarcas } from '@/app/api/coches/marcas/route';
 import { GET as rutaSalud } from '@/app/api/salud/route';
 import { almacenTolerante, crearAlmacenMemoria, type Almacen } from '@/lib/server/almacen';
 import { fijarServicio, ipDe } from '@/lib/server/api';
-import { crearClienteApify, ErrorProveedor, type ClienteApify } from '@/lib/server/apify';
+import { crearClienteApify, ErrorProveedor, type ClienteApify, type EntradaActor } from '@/lib/server/apify';
 import {
-  agruparParaMostrar,
-  aMilimetros,
-  consultaParaModelo,
-  elegirVariante,
-  extraerMedidas,
-  nombreSinMotor,
-  resumirResultado,
-  type Resultado,
+  agruparVersiones,
+  candidatosModelo,
+  carroceriaEs,
+  leerFila,
+  marcaCanonica,
+  type Fila,
 } from '@/lib/server/medidas';
-import { crearServicio, ErrorLimite, ErrorNoEncontrado } from '@/lib/server/servicio';
+import { crearServicio, ErrorLimite } from '@/lib/server/servicio';
+import { clasificarMedidasMm } from '@/lib/pricing';
 
 const silencio = { info() {}, warn() {}, error() {} };
 
-/* ---------- Datos de ejemplo con la forma de la salida del actor ---------- */
-const LEON = [
-  { variant_id: 101, display_name: 'Seat Leon 1.5 eTSI 150 FR', brand_slug: 'seat', model_slug: 'leon', generation_id: 'g1', year_from: 2020, year_to: null, body_type_en: 'Hatchback' },
-  { variant_id: 102, display_name: 'Seat Leon Sportstourer 1.5 TSI 130 Style', brand_slug: 'seat', model_slug: 'leon', generation_id: 'g1', year_from: 2020, year_to: null, body_type_en: 'Estate' },
-  { variant_id: 201, display_name: 'Seat Leon 1.4 TSI 125 Style', brand_slug: 'seat', model_slug: 'leon', generation_id: 'g0', year_from: 2012, year_to: 2020, body_type_en: 'Hatchback' },
-  { variant_id: 301, display_name: 'Cupra Leon 2.0 TSI 300', brand_slug: 'cupra', model_slug: 'leon', generation_id: 'g2', year_from: 2020, year_to: null, body_type_en: 'Hatchback' },
-].map((r) => resumirResultado(r) as Resultado);
+/* ---------- Filas con la forma real de la salida del actor ---------- */
+const fila = (generation: string, bodyType: string, yearStart: number, yearEnd: number | null, l: number, w: number, h: number, model = 'Leon') => ({
+  make: 'Seat',
+  model,
+  generation,
+  bodyType,
+  yearStart,
+  yearEnd,
+  lengthMm: l,
+  widthMm: w,
+  heightMm: h,
+  dimensions: { length_mm: { value: l, unit: 'mm', source: 'autodata' } },
+});
 
-const SPECS: Record<string, object> = {
-  101: { variant_id: 101, display_name: 'Seat Leon 1.5 eTSI 150 FR', year_from: 2020, specs: { length_mm: { v: 4368, u: 'mm' }, width_mm: { v: 1799, u: 'mm' }, height_mm: { v: 1456, u: 'mm' } } },
-  201: { variant_id: 201, display_name: 'Seat Leon 1.4 TSI 125 Style', year_from: 2012, year_to: 2020, specs: { length_mm: { v: 4263, u: 'mm' }, width_mm: { v: 1816, u: 'mm' }, height_mm: { v: 1459, u: 'mm' } } },
-};
+const LEON_2020 = [
+  fila('Leon IV', 'Hatchback', 2020, null, 4368, 1800, 1456),
+  fila('Leon IV', 'Hatchback', 2020, 2023, 4368, 1800, 1456),
+  fila('Leon IV', 'Hatchback', 2020, 2024, 4368, 1800, 1456),
+  fila('Leon IV Sportstourer', 'Station wagon (estate)', 2020, null, 4642, 1799, 1448),
+  fila('Leon IV Sportstourer', 'Station wagon (estate)', 2020, 2023, 4642, 1799, 1448),
+  // Generación anterior que aún se vendía en 2020
+  fila('Leon III (facelift 2016)', 'Hatchback', 2016, 2020, 4282, 1816, 1444),
+];
 
-function apifyFalso({ resultados = LEON, specs = SPECS, configurado = true } = {}) {
-  const llamadas: (string | number)[][] = [];
-  return {
-    llamadas,
+const NO_EXISTE = (modelo: string) => [
+  { _error: true, error: 'TARGET_NOT_FOUND', errorMessage: `TARGET_NOT_FOUND: auto-data.net lists no Seat model matching "${modelo}"`, source: 'autodata', url: null },
+];
+
+const MARCAS = ['Seat', 'Volkswagen', 'Mercedes-Benz', 'BMW', 'Land Rover', 'Alfa Romeo', 'Citroen', 'Mini', 'MG'];
+
+/**
+ * Apify simulado: cada modelo pedido devuelve las filas de `datos` (o «no
+ * existe») y la ejecución termina tras `vueltas` consultas de estado.
+ */
+function apifyFalso({ datos = { 'Seat Leon': LEON_2020 } as Record<string, unknown[]>, vueltas = 1, configurado = true } = {}) {
+  const ejecuciones = new Map<string, { entrada: EntradaActor; vueltas: number }>();
+  const iniciadas: EntradaActor[] = [];
+  let n = 0;
+  const cliente: ClienteApify & { iniciadas: EntradaActor[]; consultas: number } = {
     configurado,
-    async buscar(query: string, limit: number) {
-      llamadas.push(['buscar', query, limit]);
-      return resultados.map((r) => ({ ...r, variant_id: r.id, display_name: r.nombre, brand_slug: r.marca, model_slug: r.modelo, generation_id: r.generacion, year_from: r.desde, year_to: r.hasta, body_type_en: r.carroceria }));
+    iniciadas,
+    consultas: 0,
+    async iniciar(entrada) {
+      const id = `run${++n}`;
+      iniciadas.push(entrada);
+      ejecuciones.set(id, { entrada, vueltas });
+      return { id, estado: 'READY', datasetId: `ds-${id}` };
     },
-    async especificaciones(id: string) {
-      llamadas.push(['specs', String(id)]);
-      return specs[id] ? [specs[id]] : [{ variant_id: id, specs: {} }];
+    async estado(id) {
+      cliente.consultas++;
+      const e = ejecuciones.get(id)!;
+      e.vueltas--;
+      return { id, estado: e.vueltas > 0 ? 'RUNNING' : 'SUCCEEDED', datasetId: `ds-${id}` };
+    },
+    async filas(datasetId) {
+      const e = ejecuciones.get(datasetId.replace('ds-', ''))!;
+      const pedido = e.entrada.models[0];
+      const clave = Object.keys(datos).find((k) => k.toLowerCase() === pedido.toLowerCase());
+      if (!clave) return NO_EXISTE(pedido.split(' ').slice(1).join(' '));
+      return (datos[clave] as any[]).filter(
+        (f) => !f.yearStart || ((f.yearStart <= (e.entrada.yearMax ?? 9999)) && (f.yearEnd ?? 9999) >= (e.entrada.yearMin ?? 0)),
+      );
+    },
+    async marcas() {
+      return MARCAS;
     },
   };
+  return cliente;
+}
+
+const nuevoServicio = (apify: ClienteApify, extra: Partial<Parameters<typeof crearServicio>[0]> = {}) =>
+  crearServicio({ apify, almacen: crearAlmacenMemoria(), intervaloMs: 0, log: silencio, ...extra });
+
+/** Busca y pregunta hasta que termine (como hace el navegador). */
+async function hastaTerminar(s: ReturnType<typeof crearServicio>, c: { marca: string; modelo: string; anio: number }, ip = '1.1.1.1') {
+  let r = await s.buscar(c, ip);
+  for (let i = 0; r.estado === 'buscando' && i < 20; i++) r = await s.consultar(c);
+  return r;
 }
 
 /* ---------- Medidas ---------- */
-test('aMilimetros entiende unidades, separadores y rangos', () => {
-  const largo: [number, number] = [2000, 7500];
-  assert.equal(aMilimetros({ v: 4368, u: 'mm' }, largo), 4368);
-  assert.equal(aMilimetros('4.368 mm', largo), 4368);
-  assert.equal(aMilimetros('4,368 mm', largo), 4368);
-  assert.equal(aMilimetros('4,37 m', largo), 4370);
-  assert.equal(aMilimetros({ value: '436.8', unit: 'cm' }, largo), 4368);
-  assert.equal(aMilimetros(4.368, largo), 4368);
-  assert.equal(aMilimetros('999 mm', largo), null);
-  assert.equal(aMilimetros(true, largo), null);
-  assert.equal(aMilimetros(null, largo), null);
-});
-
-test('extraerMedidas lee distintas formas de salida y descarta el ancho con retrovisores', () => {
-  assert.deepEqual(extraerMedidas(SPECS[101]), { largo: 4368, ancho: 1799, alto: 1456 });
-  assert.deepEqual(
-    extraerMedidas({
-      specs: [
-        { key: 'length_mm', value: '4.513', unit: 'mm' },
-        { key: 'width_incl_mirrors_mm', value: 2030, unit: 'mm' },
-        { key: 'width_mm', value: 1830, unit: 'mm' },
-        { key: 'height_mm', value: 1640, unit: 'mm' },
-      ],
-    }),
-    { largo: 4513, ancho: 1830, alto: 1640 },
-  );
-  assert.deepEqual(extraerMedidas({ length: '4,72 m', width: '1,85 m', height: '1,47 m' }), {
-    largo: 4720,
-    ancho: 1850,
-    alto: 1470,
+test('leerFila toma las medidas de las columnas planas o anidadas y descarta errores', () => {
+  assert.deepEqual(leerFila(LEON_2020[0]), {
+    generacion: 'Leon IV',
+    carroceria: 'Hatchback',
+    desde: 2020,
+    hasta: null,
+    largo: 4368,
+    ancho: 1800,
+    alto: 1456,
   });
-  // Solo el ancho con retrovisores: no sirve para la fórmula.
-  assert.equal(extraerMedidas({ specs: { length_mm: 4368, width_incl_mirrors_mm: 2000, height_mm: 1456 } }), null);
-  assert.equal(extraerMedidas({ specs: {} }), null);
-  assert.equal(extraerMedidas(null), null);
+  const anidada = { generation: 'X', bodyType: 'SUV', dimensions: { length_mm: { value: 4500 }, width_mm: { value: 1850 }, height_mm: { value: 1650 } } };
+  assert.equal(leerFila(anidada)?.largo, 4500);
+  assert.equal(leerFila(NO_EXISTE('Zzzz')[0]), null);
+  assert.equal(leerFila({ ...LEON_2020[0], heightMm: null, dimensions: {} }), null, 'sin alto');
+  assert.equal(leerFila({ ...LEON_2020[0], lengthMm: 45, dimensions: {} }), null, 'fuera de rango');
 });
 
-test('nombreSinMotor y agruparParaMostrar dejan una entrada por generación y carrocería', () => {
-  assert.equal(nombreSinMotor('Seat Leon 1.5 eTSI 150 FR'), 'Seat Leon');
-  assert.equal(nombreSinMotor('Tesla Model 3 Long Range AWD 498 hp'), 'Tesla Model 3 Long Range AWD');
-  assert.equal(nombreSinMotor('Microlino 10.5 kWh Dolce'), 'Microlino');
-  assert.equal(nombreSinMotor('Peugeot 208 1.2 PureTech 100'), 'Peugeot 208');
-  assert.equal(nombreSinMotor('Peugeot 2008'), 'Peugeot 2008');
-  const lista = agruparParaMostrar([LEON[0], { ...LEON[0], id: '103' }, LEON[1], LEON[2]]);
+test('agruparVersiones: una por generación y carrocería, con la mediana y filtrando el año', () => {
+  const filas = LEON_2020.map(leerFila) as Fila[];
+  const todas = agruparVersiones(filas);
   assert.deepEqual(
-    lista.map((r) => [r.id, r.nombre, r.anios, r.carroceria]),
+    todas.map((v) => [v.nombre, v.carroceria, v.anios, v.variantes]),
     [
-      ['101', 'Seat Leon', '2020–', 'Compacto'],
-      ['102', 'Seat Leon Sportstourer', '2020–', 'Familiar'],
-      ['201', 'Seat Leon', '2012–2020', 'Compacto'],
+      ['Leon IV', 'Hatchback', '2020–', 3],
+      ['Leon IV Sportstourer', 'Familiar', '2020–', 2],
+      ['Leon III (facelift 2016)', 'Hatchback', '2016–2020', 1],
     ],
   );
+  assert.equal(agruparVersiones(filas, 2022).length, 2, 'en 2022 ya no está el Leon III');
+  assert.equal(agruparVersiones(filas, 2015).length, 0);
+  const golf = [4284, 4284, 4290, 4295].map((l, i) => leerFila(fila('Golf VIII', 'Hatchback', 2020, 2024, l, 1789, [1456, 1491, 1478, 1465][i], 'Golf'))!);
+  const [v] = agruparVersiones(golf);
+  assert.deepEqual([v.largo, v.ancho, v.alto], [4287, 1789, 1472]);
+  assert.equal(clasificarMedidasMm(v.largo, v.ancho, v.alto).talla.id, 'M');
 });
 
-test('elegirVariante respeta marca, modelo, carrocería y años', () => {
-  const elegir = (marca: string, modelo: string, desde: number, hasta: number | null = null) => elegirVariante(LEON, { marca, modelo, desde, hasta })?.id;
-  assert.equal(elegir('Seat', 'León', 2020), '101');
-  assert.equal(elegir('Seat', 'León', 2012, 2020), '201');
-  assert.equal(elegir('Seat', 'León ST', 2020), '102');
-  assert.equal(elegir('Cupra', 'León', 2020), '301');
-  assert.equal(elegir('Seat', 'Ibiza', 2017), undefined);
-  assert.equal(elegir('Seat', 'León', 2000, 2005), undefined);
-
-  const mercedes = [
-    { variant_id: 1, display_name: 'Mercedes-Benz C-Class C 200', brand_slug: 'mercedes-benz', model_slug: 'c-class', year_from: 2021, body_type_en: 'Sedan' },
-    { variant_id: 2, display_name: 'Mercedes-Benz C-Class Estate C 220 d', brand_slug: 'mercedes-benz', model_slug: 'c-class', year_from: 2021, body_type_en: 'Estate' },
-  ].map((r) => resumirResultado(r) as Resultado);
-  assert.equal(elegirVariante(mercedes, { marca: 'Mercedes-Benz', modelo: 'Clase C Estate', desde: 2021 })?.id, '2');
-  assert.equal(elegirVariante(mercedes, { marca: 'Mercedes-Benz', modelo: 'Clase C', desde: 2021 })?.id, '1');
-
-  assert.equal(consultaParaModelo('Mercedes-Benz', 'Clase C Estate'), 'mercedes benz c class estate');
-  assert.equal(consultaParaModelo('BMW', 'Serie 4 Gran Coupé / i4'), 'bmw 4 series gran coupe');
-  assert.equal(consultaParaModelo('KGM / SsangYong', 'Korando'), 'kgm korando');
+test('carroceriaEs traduce los tipos de auto-data.net', () => {
+  assert.equal(carroceriaEs('Station wagon (estate)'), 'Familiar');
+  assert.equal(carroceriaEs('Sedan'), 'Berlina');
+  assert.equal(carroceriaEs('SUV'), 'SUV');
+  assert.equal(carroceriaEs('Minivan (MPV)'), 'Monovolumen');
+  assert.equal(carroceriaEs('Cabriolet'), 'Descapotable');
+  assert.equal(carroceriaEs('Algo raro'), 'Algo raro');
 });
 
-/* ---------- Servicio: caché y límites ---------- */
-test('medidasPorModelo busca, elige y guarda: la segunda vez no paga', async () => {
+test('marcaCanonica entiende acentos, alias y principios inequívocos', () => {
+  assert.equal(marcaCanonica('seat', MARCAS), 'Seat');
+  assert.equal(marcaCanonica('Citroën', MARCAS), 'Citroen');
+  assert.equal(marcaCanonica('VW', MARCAS), 'Volkswagen');
+  assert.equal(marcaCanonica('mercedes', MARCAS), 'Mercedes-Benz');
+  assert.equal(marcaCanonica('Mercedes Benz', MARCAS), 'Mercedes-Benz');
+  assert.equal(marcaCanonica('landrover', MARCAS), 'Land Rover');
+  assert.equal(marcaCanonica('volks', MARCAS), 'Volkswagen');
+  assert.equal(marcaCanonica('m', MARCAS), null, 'demasiado corto');
+  assert.equal(marcaCanonica('Pegaso', MARCAS), null);
+});
+
+test('candidatosModelo: nombres de auto-data.net, sin acentos y de más a menos concreto', () => {
+  assert.deepEqual(candidatosModelo('León'), ['Leon']);
+  assert.deepEqual(candidatosModelo('León ST', 'Seat'), ['Leon ST', 'Leon']);
+  assert.deepEqual(candidatosModelo('Seat Ibiza', 'Seat'), ['Ibiza']);
+  assert.deepEqual(candidatosModelo('Serie 3 Touring', 'BMW'), ['3 Series Touring', '3 Series', 'Serie 3 Touring']);
+  assert.deepEqual(candidatosModelo('Serie 1'), ['1 Series', 'Serie 1']);
+  assert.deepEqual(candidatosModelo('Clase A 180'), ['A-class 180', 'A-class', 'A 180']);
+  assert.deepEqual(candidatosModelo('3'), ['3'], 'Mazda 3');
+  assert.deepEqual(candidatosModelo('Golf GTI 2.0 TSI'), ['Golf GTI 2.0 TSI', 'Golf GTI 2.0', 'Golf GTI']);
+  assert.deepEqual(candidatosModelo('  '), []);
+});
+
+/* ---------- Servicio ---------- */
+test('buscar arranca una ejecución, consultar la sigue y el resultado queda guardado', async () => {
+  const apify = apifyFalso({ vueltas: 3 });
+  const s = nuevoServicio(apify);
+  const c = { marca: 'seat', modelo: 'León', anio: 2020 };
+
+  const r1 = await s.buscar(c, '1.1.1.1');
+  assert.equal(r1.estado, 'buscando');
+  assert.deepEqual(apify.iniciadas, [{ inputMode: 'models', models: ['Seat Leon'], yearMin: 2020, yearMax: 2020, maxItems: 20 }]);
+  assert.equal((await s.consultar(c)).estado, 'buscando');
+  assert.equal((await s.consultar(c)).estado, 'buscando');
+  const r = await s.consultar(c);
+  assert.equal(r.estado, 'listo');
+  if (r.estado !== 'listo') return;
+  assert.equal(r.modelo, 'Leon');
+  assert.equal(r.fuente, 'auto-data.net');
+  assert.deepEqual(r.versiones.map((v) => v.nombre), ['Leon IV', 'Leon IV Sportstourer', 'Leon III (facelift 2016)']);
+
+  // Segunda vez: desde la caché, sin pagar
+  assert.equal((await s.buscar(c, '2.2.2.2')).estado, 'listo');
+  // Otro año de la misma generación: también desde la caché
+  const r2022 = await s.buscar({ ...c, modelo: 'Leon', anio: 2022 }, '2.2.2.2');
+  assert.equal(r2022.estado, 'listo');
+  assert.equal(r2022.estado === 'listo' && r2022.versiones.length, 2);
+  assert.equal(apify.iniciadas.length, 1);
+});
+
+test('busca con el nombre siguiente si el primero no existe y recuerda el bueno', async () => {
   const apify = apifyFalso();
-  const servicio = crearServicio({ apify, almacen: crearAlmacenMemoria(), log: silencio });
-  const r = await servicio.medidasPorModelo({ marca: 'Seat', modelo: 'León', desde: 2020, hasta: null }, '1.1.1.1');
-  assert.equal(r.id, '101');
-  assert.equal(r.nombre, 'Seat Leon');
-  assert.deepEqual([r.largo, r.ancho, r.alto], [4368, 1799, 1456]);
-  assert.equal(r.fuente, 'cars-data.com');
-  assert.deepEqual(apify.llamadas, [['buscar', 'seat leon', 25], ['specs', '101']]);
-
-  await servicio.medidasPorModelo({ marca: 'Seat', modelo: 'León', desde: 2020, hasta: null }, '1.1.1.1');
-  // La otra generación reutiliza la búsqueda guardada: solo paga sus medidas.
-  const viejo = await servicio.medidasPorModelo({ marca: 'Seat', modelo: 'León', desde: 2012, hasta: 2020 }, '1.1.1.1');
-  assert.equal(viejo.anios, '2012–2020');
-  assert.deepEqual(apify.llamadas, [['buscar', 'seat leon', 25], ['specs', '101'], ['specs', '201']]);
+  const s = nuevoServicio(apify);
+  const r = await hastaTerminar(s, { marca: 'Seat', modelo: 'León ST', anio: 2020 });
+  assert.equal(r.estado, 'listo');
+  assert.deepEqual(apify.iniciadas.map((e) => e.models[0]), ['Seat Leon ST', 'Seat Leon']);
+  // Para otro año ya va directo a «Leon»
+  await hastaTerminar(s, { marca: 'Seat', modelo: 'Leon ST', anio: 2012 });
+  assert.deepEqual(apify.iniciadas.map((e) => e.models[0]), ['Seat Leon ST', 'Seat Leon', 'Seat Leon']);
 });
 
-test('peticiones iguales simultáneas generan una sola llamada', async () => {
-  const apify = apifyFalso();
-  const servicio = crearServicio({ apify, almacen: crearAlmacenMemoria(), log: silencio });
-  await Promise.all([servicio.medidasPorId('101', 'a'), servicio.medidasPorId('101', 'b'), servicio.medidasPorId('101', 'c')]);
-  assert.equal(apify.llamadas.length, 1);
+test('modelo inexistente, marca desconocida y año sin versiones', async () => {
+  const apify = apifyFalso({ datos: { 'Seat Leon': LEON_2020, 'Seat Toledo': [] } });
+  const s = nuevoServicio(apify);
+  assert.deepEqual(await hastaTerminar(s, { marca: 'Seat', modelo: 'Zzzz', anio: 2020 }), { estado: 'no-encontrado', motivo: 'modelo' });
+  // Guardado: no se vuelve a pagar
+  assert.deepEqual(await s.buscar({ marca: 'Seat', modelo: 'Zzzz', anio: 2021 }, 'x'), { estado: 'no-encontrado', motivo: 'modelo' });
+  assert.equal(apify.iniciadas.length, 1);
+
+  assert.deepEqual(await s.buscar({ marca: 'Pegaso', modelo: 'Z-102', anio: 1955 }, 'x'), { estado: 'no-encontrado', motivo: 'marca' });
+  assert.equal(apify.iniciadas.length, 1);
+
+  assert.deepEqual(await hastaTerminar(s, { marca: 'Seat', modelo: 'Toledo', anio: 2024 }), { estado: 'sin-anio', marca: 'Seat', modelo: 'Toledo' });
+  assert.deepEqual(await hastaTerminar(s, { marca: 'Seat', modelo: 'Leon', anio: 1995 }), { estado: 'sin-anio', marca: 'Seat', modelo: 'Leon' });
+  assert.equal((await s.buscar({ marca: 'Seat', modelo: 'Leon', anio: 1995 }, 'x')).estado, 'sin-anio', 'guardado');
 });
 
-test('sin coincidencia o sin medidas: 404 guardado, sin volver a pagar', async () => {
-  const apify = apifyFalso();
-  const servicio = crearServicio({ apify, almacen: crearAlmacenMemoria(), log: silencio });
-  const modelo = { marca: 'Seat', modelo: 'Ibiza', desde: 2017, hasta: null };
-  await assert.rejects(servicio.medidasPorModelo(modelo, 'x'), ErrorNoEncontrado);
-  await assert.rejects(servicio.medidasPorModelo(modelo, 'x'), ErrorNoEncontrado);
-  await assert.rejects(servicio.medidasPorId('999', 'x'), (e: any) => e.codigo === 'sin-medidas');
-  await assert.rejects(servicio.medidasPorId('999', 'x'), (e: any) => e.codigo === 'sin-medidas');
-  assert.deepEqual(apify.llamadas, [['buscar', 'seat ibiza', 25], ['specs', '999']]);
+test('búsquedas iguales a la vez comparten la ejecución; consultar no arranca ninguna', async () => {
+  const apify = apifyFalso({ vueltas: 5 });
+  const s = nuevoServicio(apify);
+  const c = { marca: 'Seat', modelo: 'Leon', anio: 2020 };
+  assert.deepEqual(await s.consultar(c), { estado: 'sin-busqueda' });
+  const [a, b] = await Promise.all([s.buscar(c, '1.1.1.1'), s.buscar(c, '2.2.2.2')]);
+  assert.equal(a.estado, 'buscando');
+  assert.equal(b.estado, 'buscando');
+  assert.equal((await s.buscar(c, '3.3.3.3')).estado, 'buscando');
+  assert.equal(apify.iniciadas.length, 1);
 });
 
-test('límites por IP y por día', async () => {
+test('no pregunta a Apify más de una vez cada pocos segundos', async () => {
+  const apify = apifyFalso({ vueltas: 10 });
+  const s = nuevoServicio(apify, { intervaloMs: 60_000 });
+  const c = { marca: 'Seat', modelo: 'Leon', anio: 2020 };
+  await s.buscar(c, '1.1.1.1');
+  for (let i = 0; i < 5; i++) await s.consultar(c);
+  assert.equal(apify.consultas, 0);
+});
+
+test('topes por IP y hora, por día y por mes', async () => {
+  const datos = { 'Seat Leon': LEON_2020, 'Seat Ibiza': [], 'Seat Arona': [], 'Seat Ateca': [] };
+  const s = nuevoServicio(apifyFalso({ datos }), { limitePorIpHora: 1, limitePorDia: 2, limitePorMes: 100 });
+  await s.buscar({ marca: 'Seat', modelo: 'Leon', anio: 2020 }, '1.1.1.1');
+  await assert.rejects(s.buscar({ marca: 'Seat', modelo: 'Ibiza', anio: 2020 }, '1.1.1.1'), (e: any) => e instanceof ErrorLimite && e.tipo === 'ip');
+  await s.buscar({ marca: 'Seat', modelo: 'Ibiza', anio: 2020 }, '2.2.2.2');
+  await assert.rejects(s.buscar({ marca: 'Seat', modelo: 'Arona', anio: 2020 }, '3.3.3.3'), (e: any) => e.tipo === 'dia');
+
+  const m = nuevoServicio(apifyFalso({ datos }), { limitePorMes: 1 });
+  await m.buscar({ marca: 'Seat', modelo: 'Leon', anio: 2020 }, '1.1.1.1');
+  await assert.rejects(m.buscar({ marca: 'Seat', modelo: 'Ibiza', anio: 2020 }, '2.2.2.2'), (e: any) => e.tipo === 'mes');
+});
+
+test('una ejecución fallida sin filas da error y se puede volver a buscar', async () => {
   const apify = apifyFalso();
-  const servicio = crearServicio({ apify, almacen: crearAlmacenMemoria(), limitePorIpHora: 2, limitePorDia: 3, log: silencio });
-  await servicio.buscar('seat leon', 'ip1');
-  await servicio.buscar('seat ibiza', 'ip1');
-  await assert.rejects(servicio.buscar('seat arona', 'ip1'), (e: any) => e instanceof ErrorLimite && e.tipo === 'ip');
-  // Lo ya guardado se sigue sirviendo aunque se haya llegado al límite.
-  assert.equal((await servicio.buscar('Seat León', 'ip1')).length, 4);
-  await servicio.buscar('seat arona', 'ip2');
-  await assert.rejects(servicio.buscar('seat ateca', 'ip3'), (e: any) => e instanceof ErrorLimite && e.tipo === 'dia');
-  assert.equal(apify.llamadas.length, 3);
+  apify.filas = async () => [{ _error: true, error: 'TARGET_BLOCKED', errorMessage: 'blocked' }];
+  const s = nuevoServicio(apify);
+  const c = { marca: 'Seat', modelo: 'Leon', anio: 2020 };
+  await s.buscar(c, '1.1.1.1');
+  await assert.rejects(s.consultar(c), (e: any) => e instanceof ErrorProveedor && /TARGET_BLOCKED/.test(e.message));
+  assert.deepEqual(await s.consultar(c), { estado: 'sin-busqueda' });
+  assert.equal((await s.buscar(c, '1.1.1.1')).estado, 'buscando');
 });
 
 test('sin token de Apify: 503 en lo que no está guardado', async () => {
-  const servicio = crearServicio({ apify: apifyFalso({ configurado: false }), almacen: crearAlmacenMemoria(), log: silencio });
-  await assert.rejects(servicio.buscar('seat leon', 'x'), (e: any) => e instanceof ErrorProveedor && e.estado === 503);
+  const s = nuevoServicio(apifyFalso({ configurado: false }));
+  await assert.rejects(s.buscar({ marca: 'Seat', modelo: 'Leon', anio: 2020 }, 'x'), (e: any) => e instanceof ErrorProveedor && e.estado === 503);
+});
+
+test('sin lista de marcas se usa la marca escrita', async () => {
+  const apify = apifyFalso();
+  apify.marcas = async () => {
+    throw new ErrorProveedor('caído');
+  };
+  const s = nuevoServicio(apify);
+  assert.deepEqual(await s.marcas(), []);
+  assert.equal((await hastaTerminar(s, { marca: 'Seat', modelo: 'Leon', anio: 2020 })).estado, 'listo');
 });
 
 test('almacenTolerante usa memoria si Key Value falla', async () => {
-  const roto: Almacen = { tipo: 'redis', get: async () => { throw new Error('caído'); }, set: async () => { throw new Error('caído'); }, incr: async () => { throw new Error('caído'); }, cerrar: async () => {} };
+  const caido = async () => {
+    throw new Error('caído');
+  };
+  const roto: Almacen = { tipo: 'redis', get: caido, set: caido, incr: caido, borrar: caido, cerrar: async () => {} };
   const a = almacenTolerante(roto, { log: silencio });
   await a.set('k', { x: 1 }, 60);
   assert.deepEqual(await a.get('k'), { x: 1 });
   assert.equal(await a.incr('n', 60), 1);
   assert.equal(await a.incr('n', 60), 2);
+  await a.borrar('k');
+  assert.equal(await a.get('k'), null);
 });
 
 /* ---------- Cliente de Apify ---------- */
-test('el cliente de Apify llama al actor con el token en la cabecera', async () => {
+test('el cliente de Apify arranca, consulta y lee filas con el token en la cabecera', async () => {
   const peticiones: { url: string; op: any }[] = [];
+  const respuestas: unknown[] = [
+    { data: { id: 'r1', status: 'READY', defaultDatasetId: 'd1' } },
+    { data: { id: 'r1', status: 'SUCCEEDED', defaultDatasetId: 'd1' } },
+    LEON_2020,
+    { data: { taggedBuilds: { latest: { buildId: 'b1' } } } },
+    { data: { inputSchema: JSON.stringify({ properties: { brand: { enum: ['Seat', 'BMW', ''] } } }) } },
+  ];
   const fetchFalso = (async (url: string, op: RequestInit) => {
     peticiones.push({ url, op });
-    return new Response(JSON.stringify([{ variant_id: 1, display_name: 'X' }, { error: 'parcial' }]), { status: 201 });
+    return new Response(JSON.stringify(respuestas.shift()), { status: 201 });
   }) as typeof fetch;
-  const cliente = crearClienteApify({ token: 'secreto', fetch: fetchFalso, locale: 'en', timeoutMs: 30000 });
-  const items = await cliente.buscar('seat leon', 10);
-  assert.equal(items.length, 1);
-  assert.match(peticiones[0].url, /^https:\/\/api\.apify\.com\/v2\/acts\/carsdatacom~car-specs-api\/run-sync-get-dataset-items\?timeout=30/);
-  assert.equal(peticiones[0].op.headers.Authorization, 'Bearer secreto');
-  assert.ok(!peticiones[0].url.includes('secreto'));
-  assert.deepEqual(JSON.parse(peticiones[0].op.body), { mode: 'search', query: 'seat leon', limit: 10, locale: 'en' });
+  const cliente = crearClienteApify({ token: 'secreto', fetch: fetchFalso, timeoutSeg: 200, memoriaMb: 1024, maxCargoUsd: 0.1 });
 
-  await cliente.especificaciones('42164');
-  assert.deepEqual(JSON.parse(peticiones[1].op.body), { mode: 'get_specs', variantId: 42164, locale: 'en' });
+  const entrada: EntradaActor = { inputMode: 'models', models: ['Seat Leon'], yearMin: 2020, yearMax: 2020, maxItems: 20 };
+  assert.deepEqual(await cliente.iniciar(entrada), { id: 'r1', estado: 'READY', datasetId: 'd1' });
+  assert.equal(
+    peticiones[0].url,
+    'https://api.apify.com/v2/acts/mrbridge~car-data-scraper/runs?timeout=200&memory=1024&maxTotalChargeUsd=0.1',
+  );
+  assert.equal(peticiones[0].op.method, 'POST');
+  assert.equal(peticiones[0].op.headers.Authorization, 'Bearer secreto');
+  assert.deepEqual(JSON.parse(peticiones[0].op.body), entrada);
+
+  assert.equal((await cliente.estado('r1')).estado, 'SUCCEEDED');
+  assert.equal(peticiones[1].url, 'https://api.apify.com/v2/actor-runs/r1');
+  assert.equal((await cliente.filas('d1')).length, LEON_2020.length);
+  assert.match(peticiones[2].url, /^https:\/\/api\.apify\.com\/v2\/datasets\/d1\/items\?clean=true&format=json&fields=make%2Cmodel/);
+  assert.deepEqual(await cliente.marcas(), ['Seat', 'BMW']);
+  assert.equal(peticiones[4].url, 'https://api.apify.com/v2/actor-builds/b1');
+  assert.ok(peticiones.every((p) => !p.url.includes('secreto')));
 
   const fallo = crearClienteApify({
     token: 't',
     fetch: (async () =>
       new Response(JSON.stringify({ error: { type: 'not-enough-usage-to-run-paid-actor' } }), { status: 402 })) as typeof fetch,
   });
-  await assert.rejects(fallo.buscar('x', 1), (e: any) => e instanceof ErrorProveedor && /402.*not-enough/.test(e.message));
-  await assert.rejects(crearClienteApify({ token: '' }).buscar('x', 1), (e: any) => e.estado === 503);
+  await assert.rejects(fallo.iniciar(entrada), (e: any) => e instanceof ErrorProveedor && /402.*not-enough/.test(e.message));
+  await assert.rejects(crearClienteApify({ token: '' }).iniciar(entrada), (e: any) => e.estado === 503);
 });
 
 /* ---------- Rutas de la API (route handlers de Next) ---------- */
 const pedir = (ruta: string, cabeceras: Record<string, string> = {}) =>
   new NextRequest(`http://localhost${ruta}`, { headers: cabeceras });
-const conId = (id: string) => ({ params: Promise.resolve({ id }) });
+const enviar = (cuerpo: unknown, cabeceras: Record<string, string> = {}) =>
+  new NextRequest('http://localhost/api/coches/buscar', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...cabeceras },
+    body: typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo),
+  });
 const tokenOriginal = process.env.APIFY_TOKEN;
 
 afterEach(() => {
@@ -231,33 +360,33 @@ afterEach(() => {
   else process.env.APIFY_TOKEN = tokenOriginal;
 });
 
-test('rutas: salud, búsqueda, medidas y errores', async () => {
+test('rutas: salud, marcas, búsqueda en dos pasos y errores', async () => {
   process.env.APIFY_TOKEN = 'prueba';
-  fijarServicio(crearServicio({ apify: apifyFalso(), almacen: crearAlmacenMemoria(), log: silencio }));
+  fijarServicio(nuevoServicio(apifyFalso({ vueltas: 2 })));
 
   assert.deepEqual(await rutaSalud().json(), { ok: true, medidas: true, reservas: false });
 
-  const b = await rutaBuscar(pedir('/api/coches/buscar?q=seat%20leon'));
-  assert.equal(b.status, 200);
-  const datos = await b.json();
-  assert.equal(datos.fuente, 'cars-data.com');
-  assert.equal(datos.resultados[0].nombre, 'Seat Leon');
+  const marcas = await rutaMarcas();
+  assert.deepEqual(await marcas.json(), { marcas: MARCAS });
+  assert.match(marcas.headers.get('cache-control') ?? '', /max-age/);
 
-  const m = await rutaMedidas(pedir('/api/coches/medidas?marca=Seat&modelo=Le%C3%B3n&desde=2020'));
-  assert.equal(m.status, 200);
-  assert.equal((await m.json()).largo, 4368);
-  assert.match(m.headers.get('cache-control') ?? '', /max-age/);
+  const inicio = await rutaBuscar(enviar({ marca: 'Seat', modelo: 'León', anio: 2020 }));
+  assert.equal(inicio.status, 200);
+  assert.equal((await inicio.json()).estado, 'buscando');
+  assert.equal(inicio.headers.get('cache-control'), 'no-store');
 
-  assert.equal((await rutaMedidasId(pedir('/api/coches/medidas/201'), conId('201'))).status, 200);
-  const sin = await rutaMedidasId(pedir('/api/coches/medidas/999'), conId('999'));
-  assert.equal(sin.status, 404);
-  assert.deepEqual(await sin.json(), { error: 'sin-medidas' });
-  assert.equal(sin.headers.get('cache-control'), 'no-store');
-  assert.equal((await rutaMedidasId(pedir('/api/coches/medidas/x'), conId('../../etc'))).status, 400);
-  assert.equal((await rutaBuscar(pedir('/api/coches/buscar?q=x'))).status, 400);
-  assert.equal((await rutaBuscar(pedir('/api/coches/buscar'))).status, 400);
-  assert.equal((await rutaMedidas(pedir('/api/coches/medidas?marca=Seat'))).status, 400);
-  assert.equal((await rutaMedidas(pedir('/api/coches/medidas?marca=Seat&modelo=Leon&desde=12'))).status, 400);
+  const url = '/api/coches/buscar?marca=Seat&modelo=Le%C3%B3n&anio=2020';
+  assert.equal((await (await rutaConsultar(pedir(url))).json()).estado, 'buscando');
+  const fin = await (await rutaConsultar(pedir(url))).json();
+  assert.equal(fin.estado, 'listo');
+  assert.equal(fin.versiones[0].largo, 4368);
+
+  assert.equal((await rutaBuscar(enviar({ marca: 'Seat', modelo: 'Leon' }))).status, 400, 'sin año');
+  assert.equal((await rutaBuscar(enviar({ marca: 'Seat', modelo: 'Leon', anio: 12 }))).status, 400);
+  assert.equal((await rutaBuscar(enviar({ marca: '', modelo: 'Leon', anio: 2020 }))).status, 400);
+  assert.equal((await rutaBuscar(enviar({ marca: 'Seat', modelo: 'x'.repeat(61), anio: 2020 }))).status, 400);
+  assert.equal((await rutaBuscar(enviar('no es json'))).status, 400);
+  assert.equal((await rutaConsultar(pedir('/api/coches/buscar?marca=Seat'))).status, 400);
 
   const nada = rutaNoEncontrada();
   assert.equal(nada.status, 404);
@@ -266,35 +395,30 @@ test('rutas: salud, búsqueda, medidas y errores', async () => {
 
 test('rutas: límite alcanzado → 429; fallo de Apify → 502', async () => {
   process.env.APIFY_TOKEN = 'prueba';
-  fijarServicio(
-    crearServicio({ apify: apifyFalso(), almacen: crearAlmacenMemoria(), limitePorIpHora: 1, log: silencio }),
-  );
+  fijarServicio(nuevoServicio(apifyFalso({ datos: { 'Seat Leon': LEON_2020, 'Seat Ibiza': [] } }), { limitePorIpHora: 1 }));
   const ip = { 'x-forwarded-for': '9.9.9.9, 10.0.0.1' };
-  assert.equal((await rutaBuscar(pedir('/api/coches/buscar?q=seat%20leon', ip))).status, 200);
-  const r = await rutaBuscar(pedir('/api/coches/buscar?q=seat%20ibiza', ip));
+  assert.equal((await rutaBuscar(enviar({ marca: 'Seat', modelo: 'Leon', anio: 2020 }, ip))).status, 200);
+  const r = await rutaBuscar(enviar({ marca: 'Seat', modelo: 'Ibiza', anio: 2020 }, ip));
   assert.equal(r.status, 429);
-  assert.deepEqual(await r.json(), { error: 'limite' });
-  // Otra IP sigue pudiendo consultar
-  assert.equal((await rutaBuscar(pedir('/api/coches/buscar?q=seat%20ibiza', { 'x-forwarded-for': '8.8.8.8' }))).status, 200);
+  assert.deepEqual(await r.json(), { error: 'limite', tipo: 'ip' });
+  // Otra IP sigue pudiendo buscar
+  assert.equal((await rutaBuscar(enviar({ marca: 'Seat', modelo: 'Ibiza', anio: 2020 }, { 'x-forwarded-for': '8.8.8.8' }))).status, 200);
 
-  const roto: ClienteApify = {
-    configurado: true,
-    buscar: async () => {
-      throw new ErrorProveedor('Apify respondió 500');
-    },
-    especificaciones: async () => [],
+  const roto = apifyFalso();
+  roto.iniciar = async () => {
+    throw new ErrorProveedor('Apify respondió 500');
   };
-  fijarServicio(crearServicio({ apify: roto, almacen: crearAlmacenMemoria(), log: silencio }));
-  const fallo = await rutaBuscar(pedir('/api/coches/buscar?q=seat%20leon'));
+  fijarServicio(nuevoServicio(roto));
+  const fallo = await rutaBuscar(enviar({ marca: 'Seat', modelo: 'Leon', anio: 2020 }));
   assert.equal(fallo.status, 502);
   assert.deepEqual(await fallo.json(), { error: 'proveedor' });
 });
 
 test('rutas: sin Apify responde 503 y la web sigue funcionando', async () => {
   delete process.env.APIFY_TOKEN;
-  fijarServicio(crearServicio({ apify: apifyFalso({ configurado: false }), almacen: crearAlmacenMemoria(), log: silencio }));
+  fijarServicio(nuevoServicio(apifyFalso({ configurado: false })));
   assert.deepEqual(await rutaSalud().json(), { ok: true, medidas: false, reservas: false });
-  const r = await rutaBuscar(pedir('/api/coches/buscar?q=seat'));
+  const r = await rutaBuscar(enviar({ marca: 'Seat', modelo: 'Leon', anio: 2020 }));
   assert.equal(r.status, 503);
   assert.deepEqual(await r.json(), { error: 'no-configurado' });
 });

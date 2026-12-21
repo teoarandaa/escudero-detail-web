@@ -1,6 +1,6 @@
 # Escudero Detail · Web
 
-Web de **Escudero Detail** hecha con **Next.js** (React y TypeScript). Un solo proyecto contiene las páginas, el portafolio con Google Drive y la API que da a la calculadora las medidas oficiales de cada coche.
+Web de **Escudero Detail** hecha con **Next.js** (React y TypeScript). Un solo proyecto contiene las páginas, el portafolio con Google Drive y la API que busca las medidas de cada coche para la calculadora (auto-data.net a través de Apify).
 
 | Página | Secciones |
 | --- | --- |
@@ -33,7 +33,7 @@ El script comprueba Node.js, instala las dependencias la primera vez, arranca la
 
 Funciona en Mac y Linux. En Windows, ejecútalo desde Git Bash o WSL, o usa directamente `npm install` y `npm run dev`.
 
-Sin variables de entorno la web funciona entera, con las medidas aproximadas de la lista propia y el portafolio de `galeria.json`. Para probar las medidas oficiales o Google Drive, copia `.env.example` como `.env.local` y rellena lo que necesites.
+Sin variables de entorno la web funciona entera: la calculadora da el precio con la talla por confirmar y el portafolio sale de `galeria.json`. Para probar la búsqueda de medidas o Google Drive, copia `.env.example` como `.env.local` y rellena lo que necesites.
 
 ## Publicar en Render
 
@@ -66,14 +66,13 @@ Cada vez que se sube un cambio a GitHub, Render vuelve a publicar la web sola.
 | --- | --- |
 | Correo, teléfono, Instagram, zona, envío de correos, fotos de portada y de «Quiénes somos» | `lib/config.ts` |
 | Precios, tallas, niveles de suciedad, servicios y **extras** | `lib/datos/precios.ts` |
-| Lista rápida de coches (medidas aproximadas) | `lib/datos/coches.ts` |
 | Textos de portada | `components/inicio/Portada.tsx` |
 | Textos de servicios, calculadora y reservas | `components/inicio/Servicios.tsx`, `Calculadora.tsx`, `Reservas.tsx` |
 | Texto de «Quiénes somos» | `app/nosotros/page.tsx` |
 | Aviso legal y privacidad | `app/privacidad/page.tsx` |
 | Título y descripción para Google | `app/layout.tsx` |
 | Colores y diseño | `app/globals.css` (variables al principio) |
-| Token de Apify, clave de Resend, Google Drive, topes, dominio | Variables de entorno en Render (ver `.env.example`) |
+| Token de Apify, clave de Resend, Google Drive, topes de búsquedas, dominio | Variables de entorno en Render (ver `.env.example`) |
 
 Los secretos (token de Apify, clave de Resend, clave de Google Drive) **no** van en el código: solo en las variables de entorno de Render. El servidor los usa y nunca llegan al navegador.
 
@@ -97,8 +96,8 @@ precio: [15, 20, 25, 30],   // o un precio por talla [S, M, L, XL]
 
 ## Calculadora
 
-1. **Tu coche**: buscador instantáneo con ~460 modelos (43 marcas) habituales en España. Si el coche no está, ofrece **buscarlo en la base completa** de cars-data.com (más de 100.000 versiones).
-   - **¿No encuentras tu coche?** El cliente escribe marca, modelo y año, y vosotros calculáis la talla a mano. Mientras, la calculadora muestra el precio de la talla S a la XL (por ejemplo, integral con uso normal: 155–255 €). En el correo llega «Talla: Por confirmar» y el aviso de calcularla con las medidas del modelo.
+1. **Tu coche**: el cliente escribe **marca** (con sugerencias), **modelo** y **año**, y pulsa **«Buscar medidas»**. La búsqueda tarda de 1 a 3 minutos y va en segundo plano: mientras, puede seguir con los pasos. Al terminar elige su **versión** (generación y carrocería, p. ej. «Leon IV Sportstourer · Familiar») y el precio pasa a ser el de su talla.
+   - Mientras no hay versión elegida (sin buscar, buscando, no encontrado o sin elegir), la calculadora muestra el precio de la talla S a la XL (por ejemplo, integral con uso normal: 155–255 €). La reserva llega con «Talla: Por confirmar», el coche escrito y el motivo, para que calculéis la talla a mano.
 2. **Servicio**: interior, exterior y/o tapicería (las tres = integral).
 3. **Estado**: uso normal, uso intenso / sucio y muy sucio. «Muy sucio» avisa de que se presupuesta con fotos. El mantenimiento mensual no sale aquí (ver «Precios»).
 4. **Extras**.
@@ -107,25 +106,26 @@ La talla se calcula con la fórmula del documento: **I = L × A × (1 + 0,25 × 
 
 El botón **«Reservar con estos datos»** lleva al formulario de reservas con el presupuesto adjunto, y el presupuesto completo (coche, talla, medidas, desglose y precio) llega en el correo.
 
-### Medidas: lista rápida + medidas oficiales de cars-data.com
+### Medidas: Car Data Scraper (auto-data.net) en Apify
 
-- **Lista rápida** (`lib/datos/coches.ts`): las sugerencias del buscador y el primer precio salen de una lista propia, gratis e instantánea. Sus medidas son aproximadas.
-- **Medidas oficiales**: al elegir un coche, la API de la web pide sus medidas a **cars-data.com** a través de su actor de Apify ([carsdatacom/car-specs-api](https://apify.com/carsdatacom/car-specs-api)). La ficha pasa a «Medidas oficiales» y, si cambia la talla, el precio se corrige solo. Se usa el ancho de carrocería **sin retrovisores**, que es el de la fórmula.
-- **Base completa**: si el coche no está en la lista, el cliente puede buscarlo entre más de 100.000 versiones y elegir la suya.
-- Si la API no responde, no encuentra el coche o se ha llegado a un tope, la calculadora sigue funcionando con la lista rápida («Medidas aproximadas»).
+Las medidas salen de **auto-data.net** a través del actor de Apify [mrbridge/car-data-scraper](https://apify.com/mrbridge/car-data-scraper). La web no guarda ninguna lista de coches propia: solo lo que los clientes buscan.
 
-**Coste.** Apify cobra por consulta (*pay per event*): una búsqueda y una ficha por cada coche nuevo. La ficha de Apify anuncia desde 2,10 $ por 1.000 búsquedas, pero la documentación de cars-data.com da precios más altos para su propia API: 0,005 $ por búsqueda y 0,05 $ por ficha. Para saber cuál aplica, mirad la pestaña *Pricing* del actor antes de empezar. Con los precios altos, cada coche nuevo cuesta unos 5,5 céntimos de dólar. Además, todo lo consultado se guarda en la caché (las búsquedas 30 días y las medidas un año), así que **cada coche se paga una sola vez**.
+- **Cómo busca**: la web arranca el actor con `models: ["Marca Modelo"]`, `yearMin` y `yearMax` = año del coche y un máximo de motorizaciones (`APIFY_MAX_FILAS`, 20). El navegador pregunta cada 4 segundos cómo va. El actor devuelve una fila por motorización; la web las agrupa por generación y carrocería y usa la mediana de largo, ancho (sin retrovisores, el de la fórmula) y alto.
+- **Nombres**: auto-data.net usa los nombres en inglés y sin versión. La web quita acentos («León» → «Leon»), traduce «Serie 3» → «3 Series» y «Clase A» → «A-class», y si no encuentra el modelo prueba quitando palabras del final («Leon ST» → «Leon»), hasta 3 intentos. Los intentos fallidos tardan unos segundos y casi no cuestan.
+- **Marcas**: la lista de sugerencias es la del formulario del actor (392 marcas), leída de Apify y guardada 7 días.
+- **Caché** (Key Value): las medidas de cada modelo se guardan **un año** y sirven para otros años de la misma generación (buscar un Leon de 2022 después de uno de 2020 no vuelve a pagar). Un modelo que no existe se recuerda 7 días.
+- Dos clientes que buscan lo mismo a la vez comparten la misma ejecución.
+
+**Tiempo.** Cada búsqueda nueva tarda **de 1 a 3 minutos** (pruebas reales: Seat Leon 2020, 62–75 s; Seat Ibiza 2018, 100 s; Volkswagen Golf 2020, 153 s). Lo que ya está en caché responde al momento. Si una ejecución llega a su tiempo máximo (`APIFY_TIMEOUT_SEG`, 240 s), el actor entrega lo que lleva.
+
+**Coste** (*pay per event*): unos **0,005 $ por motorización** encontrada más 0,00005 $ por ejecución. Con el tope de 20 motorizaciones, una búsqueda cuesta como mucho unos **0,10 $** (pruebas reales: 0,05–0,12 $ por modelo; un nombre que no existe, prácticamente 0). Con los 5 $ al mes del plan gratuito de Apify salen unas **50–100 búsquedas nuevas al mes**; las repetidas salen de la caché gratis.
 
 **Topes de gasto**:
-- En la web, `LIMITE_POR_IP_HORA` (20) y `LIMITE_POR_DIA` (150) llamadas a Apify.
-- En Apify, el plan gratuito se corta al llegar a los 5 $ del mes, así que no hay sorpresas.
-- En un plan de pago, poned un límite de uso mensual en la parte de facturación de Apify.
+- En la web: `LIMITE_POR_IP_HORA` (5), `LIMITE_POR_DIA` (15) y `LIMITE_POR_MES` (60) búsquedas nuevas. Al llegar al tope, la calculadora sigue funcionando con la talla por confirmar.
+- Por ejecución: Apify la corta al llegar a `APIFY_MAX_USD_BUSQUEDA` (0,15 $).
+- En Apify, el plan gratuito se corta al llegar a los 5 $ del mes.
 
-**Condiciones de cars-data.com** ([API Terms](https://cars-data.com/en/api/terms)):
-- **Atribución**: hay que mostrar un enlace visible «Datos de cars-data.com», y la calculadora ya lo hace.
-- **Caché**: se puede guardar lo que los clientes consultan de verdad, pero no está permitido descargar el catálogo entero. Por eso la web nunca hace consultas por su cuenta.
-
-**Por comprobar con datos reales:** la API lee la respuesta del actor de forma flexible, pero hasta las primeras consultas reales no se ha podido ver su formato exacto. Si con algún modelo de la lista no encuentra la versión correcta, se queda en «Medidas aproximadas», nunca en las medidas de otro coche. El emparejamiento está en `lib/server/medidas.ts` (`elegirVariante`).
+**Límites conocidos del actor**: el orden de las filas no se puede elegir, así que con el tope de 20 motorizaciones un modelo con muchas versiones puede salir sin alguna carrocería (en la prueba del Mercedes-Benz A-class 2019 solo salió el sedán). Subir `APIFY_MAX_FILAS` mejora la cobertura pero encarece cada búsqueda. Si el cliente no ve su versión, no elige ninguna y la talla se calcula a mano.
 
 ---
 
@@ -209,7 +209,7 @@ Mientras no haya fotos, el portafolio muestra huecos con el logo y el texto «Mu
 ## Pendientes
 
 - [ ] Cuenta de Apify y publicación en Render (ver «Publicar en Render»), en plan gratuito.
-- [ ] Revisar las primeras medidas oficiales (que cada modelo de la lista encuentre su versión) y el precio real por consulta en Apify.
+- [ ] Vigilar el gasto de Apify el primer mes (*Billing* en la consola de Apify) y ajustar `APIFY_MAX_FILAS` y los topes de búsquedas.
 - [ ] Precios de los extras (`lib/datos/precios.ts`).
 - [ ] Fotos: portafolio (Drive), portada y «Quiénes somos».
 - [ ] Revisar los textos provisionales: «Quiénes somos» (`app/nosotros/page.tsx`) y lo que incluye cada servicio (`lib/datos/precios.ts`).
@@ -231,12 +231,13 @@ npm run typecheck
 ```
 
 `npm test` (Vitest) comprueba:
-- **Precios**: la fórmula de tallas con los ejemplos del documento (Fiat 500 → S, Golf → M, Serie 3 → M, Passat → L, X5 → XL), que interior + exterior + tapicería = tabla *Total*, los precios «desde» (uso normal), que el mantenimiento mensual no sale en la calculadora, el rango de precios con la talla por confirmar, los extras y el buscador de la lista de coches.
+- **Precios**: la fórmula de tallas con coches medidos en auto-data.net (Ibiza → S, Golf → M, Leon Sportstourer → M, Serie 3 larga → L), que interior + exterior + tapicería = tabla *Total*, los precios «desde» (uso normal), que el mantenimiento mensual no sale en la calculadora, el rango de precios con la talla por confirmar y los extras.
 - **API de medidas**, con Apify simulado:
-  - la lectura de medidas en distintos formatos, descartando el ancho con retrovisores;
-  - la elección de la versión por marca, modelo, carrocería y años;
-  - la caché: un coche se paga una sola vez, y dos peticiones simultáneas generan una sola llamada;
-  - los topes por IP y por día;
+  - la lectura de las filas del actor y su agrupación en versiones (generación + carrocería, mediana de medidas, filtro por año);
+  - las marcas (acentos, alias como «VW») y los nombres de modelo que se prueban («León ST» → «Leon ST», «Leon»; «Serie 3» → «3 Series»);
+  - la búsqueda en dos pasos (arrancar y preguntar), sin preguntar a Apify más de una vez cada pocos segundos;
+  - la caché: un modelo se paga una sola vez y sirve para otros años de la misma generación; dos búsquedas simultáneas comparten la ejecución;
+  - los topes por IP, por día y por mes, y los fallos de Apify;
   - las rutas `/api` (respuestas, errores y caché).
 - **Reservas**, con Resend simulado:
   - la validación de los datos del formulario;
@@ -257,7 +258,7 @@ app/                        ← páginas y rutas (Next.js, App Router)
   not-found.tsx             ← página 404
   globals.css               ← estilos
   api/                      ← API de la web (route handlers)
-    salud/ · reservas/ · coches/buscar/ · coches/medidas/ · coches/medidas/[id]/
+    salud/ · reservas/ · coches/buscar/ · coches/marcas/
 components/
   Cabecera.tsx · Pie.tsx · AnimacionesEntrada.tsx …
   inicio/                   ← Portada, Servicios, Calculadora, Reservas
@@ -265,15 +266,13 @@ components/
 lib/
   config.ts                 ← configuración
   datos/precios.ts          ← tabla de precios
-  datos/coches.ts           ← lista rápida de coches
   pricing.ts                ← fórmula y cálculo
-  catalogo.ts               ← buscador de la lista rápida
   mailer.ts                 ← envío del formulario (a /api/reservas, FormSubmit o Web3Forms)
   server/                   ← solo se ejecuta en el servidor
     api.ts                  ← variables de entorno, respuestas y validación
-    servicio.ts             ← caché, topes de gasto y llamadas a Apify
-    apify.ts                ← cliente del actor de cars-data.com
-    medidas.ts              ← lectura de medidas y elección de la versión
+    servicio.ts             ← búsquedas en segundo plano, caché y topes de gasto
+    apify.ts                ← cliente del actor Car Data Scraper (Apify)
+    medidas.ts              ← filas del actor → versiones, marcas y nombres de modelo
     almacen.ts              ← caché en Key Value (Redis) o en memoria
     drive.ts                ← lectura del portafolio en Google Drive
     reservas.ts             ← reservas: validación, topes y correos
@@ -294,6 +293,6 @@ Está en la misma web (`/api/...`), así que no hace falta configurar direccione
 | --- | --- |
 | `GET /api/salud` | `{ ok, medidas, reservas }`: si la web responde y tiene token de Apify y clave de Resend |
 | `POST /api/reservas` | Envía una solicitud del formulario por correo (Resend) |
-| `GET /api/coches/buscar?q=seat leon` | Versiones del catálogo completo (una por generación y carrocería) |
-| `GET /api/coches/medidas/:id` | Medidas oficiales (mm) de una versión |
-| `GET /api/coches/medidas?marca=Seat&modelo=León&desde=2020` | Medidas oficiales de un modelo de la lista rápida |
+| `GET /api/coches/marcas` | `{ marcas }`: las marcas que se pueden buscar |
+| `POST /api/coches/buscar` con `{ marca, modelo, anio }` | Lo guardado o, si no hay nada, arranca la búsqueda en Apify: `{ estado: 'buscando' }` |
+| `GET /api/coches/buscar?marca=Seat&modelo=Leon&anio=2020` | Cómo va: `buscando`, `listo` (con `versiones`: nombre, carrocería, años y medidas en mm), `no-encontrado`, `sin-anio` o `sin-busqueda`. No arranca búsquedas |

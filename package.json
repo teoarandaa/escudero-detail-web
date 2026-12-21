@@ -2,7 +2,7 @@
   "name": "escudero-detail-web",
   "version": "2.0.0",
   "private": true,
-  "description": "Web de Escudero Detail en Next.js: servicios, calculadora de precios con medidas oficiales de coches, reservas y portafolio.",
+  "description": "Web de Escudero Detail en Next.js: servicios, calculadora de precios con las medidas de cada coche (auto-data.net vía Apify), reservas y portafolio.",
   "type": "module",
   "engines": {
     "node": ">=20.9"
