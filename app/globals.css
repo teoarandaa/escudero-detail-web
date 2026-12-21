@@ -443,13 +443,11 @@ body::after {
 }
 
 .nav__link:hover,
-.nav__link[aria-current='page'],
 .nav__link.is-activo {
   color: var(--blanco);
 }
 
 .nav__link:hover::after,
-.nav__link[aria-current='page']::after,
 .nav__link.is-activo::after {
   transform: scaleX(1);
   transform-origin: left;

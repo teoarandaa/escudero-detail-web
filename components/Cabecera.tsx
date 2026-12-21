@@ -8,8 +8,9 @@ type Pagina = 'inicio' | 'nosotros';
 interface Enlace {
   texto: string;
   href: string;
-  /** Sección de la página de inicio que marca el enlace como activo. */
+  /** Sección de esta página que marca el enlace como activo (subrayado) al pasar por ella. */
   seccion?: string;
+  /** El enlace es la página actual (para lectores de pantalla). */
   actual?: boolean;
 }
 
@@ -25,10 +26,13 @@ const ENLACES: Record<Pagina, Enlace[]> = {
     { texto: 'Servicios', href: '/#servicios' },
     { texto: 'Calculadora', href: '/#calculadora' },
     { texto: 'Reservas', href: '/#reservas' },
-    { texto: 'Nosotros', href: '#quienes-somos', actual: true },
-    { texto: 'Portafolio', href: '#portafolio' },
+    { texto: 'Nosotros', href: '#quienes-somos', seccion: 'quienes-somos', actual: true },
+    { texto: 'Portafolio', href: '#portafolio', seccion: 'portafolio' },
   ],
 };
+
+/** Enlace activo antes de llegar a la primera sección (en la portada de la página). */
+const ACTIVO_INICIAL: Record<Pagina, string | null> = { inicio: null, nosotros: 'quienes-somos' };
 
 /** Enlace interno: <a> para anclas de la misma página, <Link> para otras páginas. */
 function Ir({ href, ...props }: React.ComponentProps<'a'> & { href: string }) {
@@ -76,22 +80,33 @@ export default function Cabecera({ pagina }: { pagina: Pagina }) {
     };
   }, [abierto]);
 
-  // Enlace activo según la sección visible
+  // Enlace activo: la última sección cuyo principio ha pasado por la mitad de la pantalla
   useEffect(() => {
-    const ids = enlaces.map((e) => e.seccion).filter((s): s is string => Boolean(s));
-    if (!ids.length || !('IntersectionObserver' in window)) return;
-    const io = new IntersectionObserver(
-      (entradas) => {
-        for (const e of entradas) if (e.isIntersecting) setActiva(e.target.id);
-      },
-      { rootMargin: '-45% 0px -50% 0px' },
-    );
-    ids.forEach((id) => {
-      const s = document.getElementById(id);
-      if (s) io.observe(s);
-    });
-    return () => io.disconnect();
-  }, [enlaces]);
+    const secciones = enlaces
+      .map((e) => (e.seccion ? document.getElementById(e.seccion) : null))
+      .filter((s): s is HTMLElement => s !== null);
+    const inicial = ACTIVO_INICIAL[pagina];
+    if (!secciones.length) return;
+    let pendiente = 0;
+    const actualizar = () => {
+      pendiente = 0;
+      const linea = window.innerHeight * 0.45;
+      let actual = inicial;
+      for (const s of secciones) if (s.getBoundingClientRect().top <= linea) actual = s.id;
+      setActiva(actual);
+    };
+    const programar = () => {
+      if (!pendiente) pendiente = requestAnimationFrame(actualizar);
+    };
+    actualizar();
+    window.addEventListener('scroll', programar, { passive: true });
+    window.addEventListener('resize', programar);
+    return () => {
+      cancelAnimationFrame(pendiente);
+      window.removeEventListener('scroll', programar);
+      window.removeEventListener('resize', programar);
+    };
+  }, [enlaces, pagina]);
 
   const cta = pagina === 'inicio' ? '#reservas' : '/#reservas';
   const clases = ['header', pagina === 'inicio' && 'header--inicio', solida && 'is-solid'].filter(Boolean).join(' ');
