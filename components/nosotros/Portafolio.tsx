@@ -169,7 +169,6 @@ export default function Portafolio({ fotos, error }: { fotos: Foto[]; error: boo
             />
           )}
         </figure>
-        <div className="lightbox__pie">{actual ? actual.titulo || actual.categoria : ''}</div>
         <button
           className="lightbox__btn lightbox__nav lightbox__nav--prev"
           type="button"
